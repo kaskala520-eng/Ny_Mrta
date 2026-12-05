@@ -1,13 +1,13 @@
 export type ServiceType = 
   | 'translate'
-  | 'questions'
   | 'convert'
   | 'voice'
   | 'image'
   | 'research'
   | 'solve'
   | 'robocon'
-  | 'language-secrets';
+  | 'language-secrets'
+  | 'interaction';
 
 export interface UserLocationInfo {
   country: string;
@@ -21,7 +21,7 @@ export interface UserLocationInfo {
   detectedAt: string;
 }
 
-export type SubscriptionPlanId = 'daily' | 'monthly' | 'yearly';
+export type SubscriptionPlanId = 'daily' | 'monthly' | 'yearly' | 'lifetime';
 
 export interface StudyProfile {
   country: string;

@@ -12,6 +12,7 @@ import { PDFParse } from 'pdf-parse';
 import { registerGitHubRoutes } from './server/githubSync.ts';
 import { registerFileStorageRoutes } from './server/fileStorage.ts';
 import { registerLanguageSecretsRoutes } from './server/languageSecretsRoutes.ts';
+import { registerInteractionBookRoutes } from './server/interactionBookRoutes.ts';
 import {
   ReportUniquenessLedgerEntry,
   ReportPagePlanSpec,
@@ -6018,6 +6019,11 @@ registerLanguageSecretsRoutes(app, {
   loadDB,
   saveDB,
   isAdminEmail,
+});
+
+registerInteractionBookRoutes(app, {
+  resolveGeminiClient,
+  dataDir: DATA_DIR,
 });
 
 // -----------------------------------------------------------------------------

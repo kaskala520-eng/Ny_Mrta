@@ -1,13 +1,13 @@
 import React from 'react';
 import { 
   Languages, 
-  ListChecks, 
   ArrowLeftRight, 
   Mic, 
   Image as ImageIcon, 
   GraduationCap,
   Bot,
-  BookOpen
+  BookOpen,
+  BookOpenCheck
 } from 'lucide-react';
 import { ServiceType } from '../types';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -41,18 +41,19 @@ export const ServiceCards: React.FC<ServiceCardsProps> = ({
       hoverBorder: 'hover:border-indigo-400 dark:hover:border-indigo-500/70 hover:shadow-indigo-500/15',
     },
     {
+      id: 'interaction' as ServiceType,
+      title: isRTL ? 'خانة التفاعل' : 'Interaction Space',
+      badge: isRTL ? 'كتاب تفاعلي' : 'Interactive',
+      icon: BookOpenCheck,
+      iconBg: 'bg-violet-500/15 dark:bg-violet-500/20 text-violet-600 dark:text-violet-400 border border-violet-500/30 dark:border-violet-400/40',
+      hoverBorder: 'hover:border-violet-400 dark:hover:border-violet-500/70 hover:shadow-violet-500/15',
+    },
+    {
       id: 'translate' as ServiceType,
       title: t.serviceTranslate,
       icon: Languages,
       iconBg: 'bg-teal-500/10 dark:bg-teal-500/15 text-teal-600 dark:text-teal-400 border border-teal-500/20 dark:border-teal-500/30',
       hoverBorder: 'hover:border-teal-400 dark:hover:border-teal-500/70 hover:shadow-teal-500/10',
-    },
-    {
-      id: 'questions' as ServiceType,
-      title: t.serviceQuestions,
-      icon: ListChecks,
-      iconBg: 'bg-amber-500/10 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20 dark:border-amber-500/30',
-      hoverBorder: 'hover:border-amber-400 dark:hover:border-amber-500/70 hover:shadow-amber-500/10',
     },
     {
       id: 'convert' as ServiceType,

@@ -11,6 +11,7 @@ import {
   Bot,
   Users,
   BookOpen,
+  BookOpenCheck,
 } from 'lucide-react';
 import { User, isLoggedInAccount } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -43,6 +44,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'home', label: t.home, icon: Home },
     { id: 'robocon', label: isRTL ? 'المعلم روبوكون (RoboCon)' : 'RoboCon AI Friend', icon: Bot },
     { id: 'language-secrets', label: isRTL ? 'لسان الشعوب' : 'Tongues of Peoples', icon: BookOpen },
+    { id: 'interaction', label: isRTL ? 'خانة التفاعل' : 'Interaction Space', icon: BookOpenCheck },
     ...(isSignedIn
       ? [{ id: 'study-partner', label: isRTL ? 'شريك دراستي' : 'Study Partner', icon: Users }]
       : []),

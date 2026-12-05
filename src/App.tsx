@@ -17,9 +17,9 @@ import {
 } from './components/AdPlatformManager';
 import { RoboConModal } from './components/modals/RoboConModal';
 import { LanguageSecretsModal } from './components/modals/LanguageSecretsModal';
+import { InteractionBookModal } from './components/modals/InteractionBookModal';
 import { StudyPartnerModal } from './components/modals/StudyPartnerModal';
 import { TranslateModal } from './components/modals/TranslateModal';
-import { QuestionsModal } from './components/modals/QuestionsModal';
 import { ResearchModal } from './components/modals/ResearchModal';
 import { SolveModal } from './components/modals/SolveModal';
 import { ConvertModal } from './components/modals/ConvertModal';
@@ -95,6 +95,7 @@ export const USERS_UPDATED_EVENT = 'metany:users-updated';
 const SECRET_ADMIN_PARAM_VALUE = 'meta-ny-secret';
 
 function isSubscriptionExpired(user: User): boolean {
+  if (user.vipPlan === 'lifetime') return false;
   if (!user.isVIP || !user.vipExpiresAt) return false;
   const expMs = new Date(user.vipExpiresAt).getTime();
   return Number.isFinite(expMs) && expMs <= Date.now();
@@ -523,6 +524,25 @@ export default function App() {
     });
   }, [effectiveUser, isRTL, requireLoggedIn]);
 
+  const isInteractionSubscriber = Boolean(
+    effectiveUser?.isAdmin ||
+      (effectiveUser?.isVIP && !isSubscriptionExpired(effectiveUser)) ||
+      effectiveUser?.hideAds
+  );
+
+  const requestInteractionAd = useCallback(async (): Promise<boolean> => {
+    if (isInteractionSubscriber) {
+      return true;
+    }
+    return new Promise<boolean>((resolve) => {
+      if (adResolverRef.current) {
+        adResolverRef.current(false);
+      }
+      adResolverRef.current = resolve;
+      setAdModalOpen(true);
+    });
+  }, [isInteractionSubscriber]);
+
   const handleAdCompleted = useCallback(() => {
     setAdModalOpen(false);
     if (isTrialSimulation) {
@@ -566,8 +586,6 @@ export default function App() {
         activeService ||
         (format.toLowerCase().includes('robocon')
           ? 'robocon'
-          : format.toLowerCase().includes('question')
-          ? 'questions'
           : format.toLowerCase().includes('research')
           ? 'research'
           : format.toLowerCase().includes('solve')
@@ -693,7 +711,7 @@ export default function App() {
 
   const handleSelectService = (service: ServiceType) => {
     setInlineAlert(null);
-    if (service === 'robocon' || service === 'language-secrets') {
+    if (service === 'robocon' || service === 'language-secrets' || service === 'interaction') {
       setSelectedSummaryCard(null);
       setActiveTab(service);
       setActiveService(service);
@@ -728,7 +746,7 @@ export default function App() {
   };
 
   const handleQuickAction = (action: ServiceType) => {
-    if (action === 'robocon' || action === 'language-secrets') {
+    if (action === 'robocon' || action === 'language-secrets' || action === 'interaction') {
       setSelectedSummaryCard(null);
       setActiveService(action);
       return;
@@ -759,6 +777,9 @@ export default function App() {
     } else if (tab === 'language-secrets') {
       setSelectedSummaryCard(null);
       setActiveService('language-secrets');
+    } else if (tab === 'interaction') {
+      setSelectedSummaryCard(null);
+      setActiveService('interaction');
     } else if (tab === 'study-partner') {
       if (!requireLoggedIn()) return;
       setActiveService(null);
@@ -805,12 +826,13 @@ export default function App() {
   };
 
   const handleUpgradeVIP = (plan: SubscriptionPlanSpec) => {
-    if (!currentUser) return;
-    const expiresAt = new Date(
-      Date.now() + plan.durationDays * 24 * 60 * 60 * 1000
-    ).toISOString();
+    const baseUser = currentUser || buildDefaultLocalUser(isSecretAdmin);
+    const expiresAt =
+      plan.id === 'lifetime'
+        ? new Date(Date.now() + 36500 * 24 * 60 * 60 * 1000).toISOString()
+        : new Date(Date.now() + plan.durationDays * 24 * 60 * 60 * 1000).toISOString();
     persistUser({
-      ...currentUser,
+      ...baseUser,
       isVIP: true,
       vipPlan: plan.id,
       vipExpiresAt: expiresAt,
@@ -1174,6 +1196,24 @@ export default function App() {
         />
       )}
 
+      {/* Interaction Space ("خانة التفاعل") Interactive Book Studio Modal */}
+      {activeService === 'interaction' && (
+        <InteractionBookModal
+          isOpen={true}
+          onClose={() => {
+            setActiveService(null);
+            setActiveTab((prev) => (prev === 'interaction' ? 'home' : prev));
+          }}
+          currentUser={effectiveUser}
+          isSubscriber={isInteractionSubscriber}
+          onRequestAd={requestInteractionAd}
+          onOpenSubscriptions={() => {
+            setSubsRenewOpen(false);
+            setSubsOpen(true);
+          }}
+        />
+      )}
+
       {/* Separate Study Partner Window ("شريك دراستي") with Live Real-Time Chat */}
       <StudyPartnerModal
         isOpen={studyPartnerOpen}
@@ -1201,15 +1241,6 @@ export default function App() {
         onSaveFile={handleSaveFile}
         checkAdOrVIP={checkAdOrVIP}
         initialOptions={translationInitialOptions}
-      />
-
-      {/* Q&A Extraction Modal */}
-      <QuestionsModal
-        isOpen={activeService === 'questions'}
-        onClose={() => setActiveService(null)}
-        documentContent={documentContent}
-        onSaveFile={handleSaveFile}
-        checkAdOrVIP={checkAdOrVIP}
       />
 
       {/* Scientific Research Modal */}

@@ -67,6 +67,21 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlanSpec[] = [
       'أفضل قيمة',
     ],
   },
+  {
+    id: 'lifetime',
+    titleAr: 'باقة مدى الحياة',
+    priceUsd: 299,
+    priceLabelAr: '299 دولار',
+    durationDays: 36500,
+    durationLabelAr: 'مدى الحياة',
+    badgeAr: 'الأكثر توفيراً',
+    featuresAr: [
+      'اشتراك دائم بدون انتهاء',
+      'إلغاء الإعلانات للأبد في خانة التفاعل والموقع',
+      'طلبات وأوامر غير محدودة',
+      'دفعة واحدة فقط مدى الحياة',
+    ],
+  },
 ];
 
 interface SubscriptionsModalProps {
@@ -218,7 +233,7 @@ export const SubscriptionsModal: React.FC<SubscriptionsModalProps> = ({
   return (
     <div
       dir="rtl"
-      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-[80] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
     >
       <div className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-right">
         {/* Header */}
@@ -309,7 +324,9 @@ export const SubscriptionsModal: React.FC<SubscriptionsModalProps> = ({
                       </span>
                     </div>
                     <p className="text-xs text-emerald-800 dark:text-emerald-300 font-mono tabular-nums">
-                      ينتهي تلقائياً في: {formatExpiryReadable(currentUser?.vipExpiresAt)} · بدون تجديد تلقائي
+                      {currentUser?.vipPlan === 'lifetime'
+                        ? 'اشتراك مفعل مدى الحياة · بدون إعلانات نهائياً'
+                        : `ينتهي تلقائياً في: ${formatExpiryReadable(currentUser?.vipExpiresAt)} · بدون تجديد تلقائي`}
                     </p>
                   </div>
 
@@ -388,14 +405,17 @@ export const SubscriptionsModal: React.FC<SubscriptionsModalProps> = ({
                   </h3>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
                   {SUBSCRIPTION_PLANS.map((plan) => {
-                    const isYearly = plan.id === 'yearly';
+                    const isHighlighted = plan.id === 'yearly' || plan.id === 'lifetime';
+                    const isLifetime = plan.id === 'lifetime';
                     return (
                       <div
                         key={plan.id}
                         className={`p-5 rounded-2xl border-2 flex flex-col justify-between transition-colors ${
-                          isYearly
+                          isLifetime
+                            ? 'border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/30'
+                            : isHighlighted
                             ? 'border-amber-500 bg-amber-50/30 dark:bg-amber-950/25'
                             : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/50'
                         }`}
@@ -406,7 +426,13 @@ export const SubscriptionsModal: React.FC<SubscriptionsModalProps> = ({
                               {plan.titleAr}
                             </h4>
                             {plan.badgeAr && (
-                              <span className="text-[11px] font-black px-2.5 py-0.5 rounded-lg bg-amber-500 text-slate-950 whitespace-nowrap">
+                              <span
+                                className={`text-[11px] font-black px-2.5 py-0.5 rounded-lg whitespace-nowrap ${
+                                  isLifetime
+                                    ? 'bg-indigo-600 text-white'
+                                    : 'bg-amber-500 text-slate-950'
+                                }`}
+                              >
                                 {plan.badgeAr}
                               </span>
                             )}
@@ -415,7 +441,9 @@ export const SubscriptionsModal: React.FC<SubscriptionsModalProps> = ({
                           <div className="flex items-baseline gap-2 mb-1">
                             <span
                               className={`text-3xl font-black font-mono tabular-nums ${
-                                isYearly
+                                isLifetime
+                                  ? 'text-indigo-600 dark:text-indigo-400'
+                                  : isHighlighted
                                   ? 'text-amber-600 dark:text-amber-400'
                                   : 'text-slate-900 dark:text-slate-100'
                               }`}
@@ -428,7 +456,9 @@ export const SubscriptionsModal: React.FC<SubscriptionsModalProps> = ({
                           </div>
 
                           <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-4 pb-3 border-b border-slate-200/80 dark:border-slate-700/80">
-                            المدة: {plan.durationLabelAr} · بدون تجديد تلقائي
+                            {isLifetime
+                              ? 'المدة: مدى الحياة · بدون تجديد أو إعلانات'
+                              : `المدة: ${plan.durationLabelAr} · بدون تجديد تلقائي`}
                           </p>
 
                           <ul className="space-y-2.5 text-xs sm:text-sm text-slate-700 dark:text-slate-200 mb-5">
@@ -436,7 +466,9 @@ export const SubscriptionsModal: React.FC<SubscriptionsModalProps> = ({
                               <li key={idx} className="flex items-center gap-2">
                                 <Check
                                   className={`w-4 h-4 shrink-0 ${
-                                    isYearly
+                                    isLifetime
+                                      ? 'text-indigo-600 dark:text-indigo-400'
+                                      : isHighlighted
                                       ? 'text-amber-600 dark:text-amber-400'
                                       : 'text-blue-600 dark:text-blue-400'
                                   }`}
@@ -451,7 +483,9 @@ export const SubscriptionsModal: React.FC<SubscriptionsModalProps> = ({
                           type="button"
                           onClick={() => openCheckoutForPlan(plan.id, false)}
                           className={`w-full py-3 px-4 rounded-xl text-xs sm:text-sm font-black transition-colors cursor-pointer ${
-                            isYearly
+                            isLifetime
+                              ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                              : isHighlighted
                               ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
                               : 'bg-blue-600 hover:bg-blue-700 text-white'
                           }`}
@@ -514,9 +548,11 @@ export const SubscriptionsModal: React.FC<SubscriptionsModalProps> = ({
                 </div>
 
                 <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
-                  <span>تاريخ الانتهاء التلقائي:</span>
+                  <span>{activePlan.id === 'lifetime' ? 'صلاحية الاشتراك:' : 'تاريخ الانتهاء التلقائي:'}</span>
                   <span className="font-mono tabular-nums font-bold">
-                    {formatExpiryReadable(computedNewExpiry.toISOString())}
+                    {activePlan.id === 'lifetime'
+                      ? 'مدى الحياة (دائم بدون انتهاء)'
+                      : formatExpiryReadable(computedNewExpiry.toISOString())}
                   </span>
                 </div>
               </div>

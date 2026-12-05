@@ -155,7 +155,7 @@ export async function purgeOldCorruptedQuestionsStorage(): Promise<void> {
 
     const allFiles = await getOfflineFiles();
     const oldQuestionIds = allFiles
-      .filter((f) => f.serviceUsed === 'questions')
+      .filter((f) => String(f.serviceUsed) === 'questions')
       .map((f) => f.id);
 
     for (const id of oldQuestionIds) {
@@ -163,7 +163,7 @@ export async function purgeOldCorruptedQuestionsStorage(): Promise<void> {
     }
 
     // Also filter metany_offline_files directly in localStorage
-    const remainingLocal = getLocalStorageFiles().filter((f) => f.serviceUsed !== 'questions');
+    const remainingLocal = getLocalStorageFiles().filter((f) => String(f.serviceUsed) !== 'questions');
     localStorage.setItem('metany_offline_files', JSON.stringify(remainingLocal));
 
     // Clean old mixed Q&A command logs if present

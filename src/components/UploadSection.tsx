@@ -6,7 +6,6 @@ import {
   X,
   Sparkles,
   GraduationCap,
-  ListChecks,
   BrainCircuit,
   AlertCircle,
   Languages,
@@ -284,7 +283,7 @@ export const UploadSection: React.FC<UploadSectionProps> = ({
             </div>
 
             {/* Quick Action Buttons for the uploaded document */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full max-w-lg mt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full max-w-lg mt-2">
               <button
                 onClick={() => onQuickAction('research')}
                 className="flex items-center justify-center gap-1.5 p-2 rounded-xl bg-purple-50 dark:bg-purple-950/50 hover:bg-purple-100 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 text-xs font-bold border border-purple-200 dark:border-purple-800/70 transition-colors cursor-pointer"
@@ -299,14 +298,6 @@ export const UploadSection: React.FC<UploadSectionProps> = ({
               >
                 <BrainCircuit className="w-3.5 h-3.5" />
                 <span>{t.quickSolve}</span>
-              </button>
-
-              <button
-                onClick={() => onQuickAction('questions')}
-                className="flex items-center justify-center gap-1.5 p-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 text-xs font-bold border border-amber-200 dark:border-amber-800/70 transition-colors cursor-pointer"
-              >
-                <ListChecks className="w-3.5 h-3.5" />
-                <span>{t.quickQuestions}</span>
               </button>
 
               <button
