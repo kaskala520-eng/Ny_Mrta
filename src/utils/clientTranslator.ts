@@ -1,6 +1,11 @@
-import { isPureFormulaOrSymbol } from './exactDocumentTranslator';
+import {
+  isProtectedScientificSymbol,
+  lookupScientificArabicOverride,
+  maskProtectedInlineTokens,
+  restoreProtectedInlineTokens,
+} from './scientificGuards';
 
-export type ClientTranslationEngine = 'libretranslate' | 'google_gtx' | 'mymemory' | 'mixed';
+export type ClientTranslationEngine = 'gemini_ai' | 'libretranslate' | 'google_gtx' | 'mymemory' | 'mixed';
 
 export interface ClientTranslationProgress {
   percent: number;
@@ -20,7 +25,8 @@ export const WORLD_LANGUAGES: WorldLanguageOption[] = [
   { code: 'en', labelAr: 'الإنجليزية', nativeName: 'English' },
   { code: 'fr', labelAr: 'الفرنسية', nativeName: 'Français' },
   { code: 'it', labelAr: 'الإيطالية', nativeName: 'Italiano' },
-  { code: 'zh-CN', labelAr: 'الصينية', nativeName: '中文 (简体)' },
+  { code: 'zh-CN', labelAr: 'الصينية (المبسطة)', nativeName: '中文 (简体)' },
+  { code: 'zh-TW', labelAr: 'الصينية (التقليدية)', nativeName: '中文 (繁體)' },
   { code: 'de', labelAr: 'الألمانية', nativeName: 'Deutsch' },
   { code: 'ru', labelAr: 'الروسية', nativeName: 'Русский' },
   { code: 'ja', labelAr: 'اليابانية', nativeName: '日本語' },
@@ -33,6 +39,7 @@ export const WORLD_LANGUAGES: WorldLanguageOption[] = [
   { code: 'fa', labelAr: 'الفارسية', nativeName: 'فارسی', rtl: true },
   { code: 'ku', labelAr: 'الكردية', nativeName: 'کوردی', rtl: true },
   { code: 'ur', labelAr: 'الأردية', nativeName: 'اردو', rtl: true },
+  { code: 'ps', labelAr: 'البشتونية', nativeName: 'پښتو', rtl: true },
   { code: 'nl', labelAr: 'الهولندية', nativeName: 'Nederlands' },
   { code: 'pl', labelAr: 'البولندية', nativeName: 'Polski' },
   { code: 'sv', labelAr: 'السويدية', nativeName: 'Svenska' },
@@ -48,19 +55,45 @@ export const WORLD_LANGUAGES: WorldLanguageOption[] = [
   { code: 'th', labelAr: 'التايلاندية', nativeName: 'ไทย' },
   { code: 'vi', labelAr: 'الفيتنامية', nativeName: 'Tiếng Việt' },
   { code: 'bn', labelAr: 'البنغالية', nativeName: 'বাংলা' },
+  { code: 'ta', labelAr: 'التاميلية', nativeName: 'தமிழ்' },
+  { code: 'te', labelAr: 'التيلوغوية', nativeName: 'తెలుగు' },
+  { code: 'mr', labelAr: 'الماراثية', nativeName: 'मराठी' },
+  { code: 'gu', labelAr: 'الغوجاراتية', nativeName: 'ગુજરાતી' },
+  { code: 'pa', labelAr: 'البنجابية', nativeName: 'ਪੰਜਾਬੀ' },
+  { code: 'ne', labelAr: 'النيبالية', nativeName: 'नेपाली' },
+  { code: 'si', labelAr: 'السنهالية', nativeName: 'සිංහල' },
+  { code: 'my', labelAr: 'البورمية', nativeName: 'မြန်မာဘာသာ' },
+  { code: 'km', labelAr: 'الخميرية', nativeName: 'ខ្មែរ' },
   { code: 'he', labelAr: 'العبرية', nativeName: 'עברית', rtl: true },
   { code: 'sw', labelAr: 'السواحيلية', nativeName: 'Kiswahili' },
   { code: 'az', labelAr: 'الأذربيجانية', nativeName: 'Azərbaycan' },
+  { code: 'uz', labelAr: 'الأوزبكية', nativeName: 'Oʻzbekcha' },
+  { code: 'kk', labelAr: 'الكازاخية', nativeName: 'Қазақша' },
+  { code: 'mn', labelAr: 'المنغولية', nativeName: 'Монгол' },
   { code: 'ka', labelAr: 'الجورجية', nativeName: 'ქართული' },
   { code: 'hy', labelAr: 'الأرمينية', nativeName: 'Հայերեն' },
   { code: 'bg', labelAr: 'البلغارية', nativeName: 'Български' },
   { code: 'sr', labelAr: 'الصربية', nativeName: 'Српски' },
   { code: 'hr', labelAr: 'الكرواتية', nativeName: 'Hrvatski' },
   { code: 'sk', labelAr: 'السلوفاكية', nativeName: 'Slovenčina' },
+  { code: 'sl', labelAr: 'السلوفينية', nativeName: 'Slovenščina' },
+  { code: 'bs', labelAr: 'البوسنية', nativeName: 'Bosanski' },
+  { code: 'sq', labelAr: 'الألبانية', nativeName: 'Shqip' },
+  { code: 'mk', labelAr: 'المقدونية', nativeName: 'Македонски' },
+  { code: 'et', labelAr: 'الإستونية', nativeName: 'Eesti' },
+  { code: 'lv', labelAr: 'اللاتفية', nativeName: 'Latviešu' },
+  { code: 'lt', labelAr: 'الليتوانية', nativeName: 'Lietuvių' },
+  { code: 'is', labelAr: 'الآيسلندية', nativeName: 'Íslenska' },
+  { code: 'ga', labelAr: 'الأيرلندية', nativeName: 'Gaeilge' },
+  { code: 'cy', labelAr: 'الويلزية', nativeName: 'Cymraeg' },
+  { code: 'mt', labelAr: 'المالطية', nativeName: 'Malti' },
   { code: 'ca', labelAr: 'الكتالونية', nativeName: 'Català' },
   { code: 'tl', labelAr: 'الفلبينية', nativeName: 'Filipino' },
   { code: 'am', labelAr: 'الأمهرية', nativeName: 'አማርኛ' },
   { code: 'ha', labelAr: 'الهوسا', nativeName: 'Hausa' },
+  { code: 'yo', labelAr: 'اليوروبا', nativeName: 'Yorùbá' },
+  { code: 'zu', labelAr: 'الزولو', nativeName: 'isiZulu' },
+  { code: 'af', labelAr: 'الأفريقانية', nativeName: 'Afrikaans' },
   { code: 'so', labelAr: 'الصومالية', nativeName: 'Soomaali' },
 ];
 
@@ -69,6 +102,7 @@ const LANG_CODE_MAP: Array<{ match: string[]; code: string }> = [
   { match: ['english', 'إنجليز', 'انجليز', 'en'], code: 'en' },
   { match: ['français', 'francais', 'french', 'فرنس', 'fr'], code: 'fr' },
   { match: ['italiano', 'italian', 'إيطال', 'ايطال', 'it'], code: 'it' },
+  { match: ['繁體', 'traditional', 'التقليدية', 'zh-tw'], code: 'zh-TW' },
   { match: ['中文', 'chinese', 'صين', 'الصينية', 'zh-cn', 'zh'], code: 'zh-CN' },
   { match: ['deutsch', 'german', 'ألمان', 'المان', 'de'], code: 'de' },
   { match: ['русский', 'russian', 'روس', 'الروسية', 'ru'], code: 'ru' },
@@ -82,6 +116,7 @@ const LANG_CODE_MAP: Array<{ match: string[]; code: string }> = [
   { match: ['فارسی', 'persian', 'فارس', 'fa'], code: 'fa' },
   { match: ['کوردی', 'kurd', 'كرد', 'ku'], code: 'ku' },
   { match: ['اردو', 'urdu', 'أرد', 'اردو', 'ur'], code: 'ur' },
+  { match: ['پښتو', 'pashto', 'بشتو', 'ps'], code: 'ps' },
   { match: ['nederlands', 'dutch', 'هولند', 'nl'], code: 'nl' },
   { match: ['polski', 'polish', 'بولند', 'pl'], code: 'pl' },
   { match: ['svenska', 'swedish', 'سويد', 'sv'], code: 'sv' },
@@ -97,25 +132,51 @@ const LANG_CODE_MAP: Array<{ match: string[]; code: string }> = [
   { match: ['ไทย', 'thai', 'تايلاند', 'th'], code: 'th' },
   { match: ['tiếng việt', 'vietnamese', 'فيتنام', 'vi'], code: 'vi' },
   { match: ['বাংলা', 'bengali', 'بنغال', 'bn'], code: 'bn' },
+  { match: ['தமிழ்', 'tamil', 'تاميل', 'ta'], code: 'ta' },
+  { match: ['తెలుగు', 'telugu', 'تيلوغ', 'te'], code: 'te' },
+  { match: ['मराठी', 'marathi', 'ماراث', 'mr'], code: 'mr' },
+  { match: ['ગુજરાતી', 'gujarati', 'غوجارات', 'gu'], code: 'gu' },
+  { match: ['ਪੰਜਾਬੀ', 'punjabi', 'بنجاب', 'pa'], code: 'pa' },
+  { match: ['नेपाली', 'nepali', 'نيبال', 'ne'], code: 'ne' },
+  { match: ['සිංහල', 'sinhala', 'سنهال', 'si'], code: 'si' },
+  { match: ['မြန်မာ', 'burmese', 'بورم', 'my'], code: 'my' },
+  { match: ['ខ្មែរ', 'khmer', 'خمير', 'km'], code: 'km' },
   { match: ['עברית', 'hebrew', 'عبر', 'he'], code: 'he' },
   { match: ['kiswahili', 'swahili', 'سواحيل', 'sw'], code: 'sw' },
   { match: ['azərbaycan', 'azerbaijani', 'أذربيجان', 'az'], code: 'az' },
+  { match: ['oʻzbek', 'uzbek', 'أوزبك', 'uz'], code: 'uz' },
+  { match: ['қазақ', 'kazakh', 'كازاخ', 'kk'], code: 'kk' },
+  { match: ['монгол', 'mongolian', 'منغول', 'mn'], code: 'mn' },
   { match: ['ქართული', 'georgian', 'جورج', 'ka'], code: 'ka' },
   { match: ['հայերեն', 'armenian', 'أرمن', 'hy'], code: 'hy' },
   { match: ['български', 'bulgarian', 'بلغار', 'bg'], code: 'bg' },
   { match: ['српски', 'serbian', 'صرب', 'sr'], code: 'sr' },
   { match: ['hrvatski', 'croatian', 'كروات', 'hr'], code: 'hr' },
   { match: ['slovenčina', 'slovak', 'سلوفاك', 'sk'], code: 'sk' },
+  { match: ['slovenščina', 'slovenian', 'سلوفين', 'sl'], code: 'sl' },
+  { match: ['bosanski', 'bosnian', 'بوسن', 'bs'], code: 'bs' },
+  { match: ['shqip', 'albanian', 'ألبان', 'sq'], code: 'sq' },
+  { match: ['македонски', 'macedonian', 'مقدون', 'mk'], code: 'mk' },
+  { match: ['eesti', 'estonian', 'إستون', 'et'], code: 'et' },
+  { match: ['latviešu', 'latvian', 'لاتف', 'lv'], code: 'lv' },
+  { match: ['lietuvių', 'lithuanian', 'ليتوان', 'lt'], code: 'lt' },
+  { match: ['íslenska', 'icelandic', 'آيسلند', 'is'], code: 'is' },
+  { match: ['gaeilge', 'irish', 'أيرلند', 'ga'], code: 'ga' },
+  { match: ['cymraeg', 'welsh', 'ويلز', 'cy'], code: 'cy' },
+  { match: ['malti', 'maltese', 'مالط', 'mt'], code: 'mt' },
   { match: ['català', 'catalan', 'كتالون', 'ca'], code: 'ca' },
   { match: ['filipino', 'tagalog', 'فلبين', 'tl'], code: 'tl' },
   { match: ['አማርኛ', 'amharic', 'أمهري', 'am'], code: 'am' },
   { match: ['hausa', 'هوسا', 'ha'], code: 'ha' },
+  { match: ['yorùbá', 'yoruba', 'يوروبا', 'yo'], code: 'yo' },
+  { match: ['isizulu', 'zulu', 'زولو', 'zu'], code: 'zu' },
+  { match: ['afrikaans', 'أفريقان', 'af'], code: 'af' },
   { match: ['soomaali', 'somali', 'صومال', 'so'], code: 'so' },
 ];
 
 export function isRtlLangCode(code: string): boolean {
   const c = (code || '').toLowerCase();
-  return c === 'ar' || c === 'fa' || c === 'ku' || c === 'ur' || c === 'he' || c === 'ps' || c === 'sd';
+  return c === 'ar' || c === 'fa' || c === 'ku' || c === 'ur' || c === 'he' || c === 'ps' || c === 'sd' || c === 'auto';
 }
 
 export function resolveLangCode(labelOrCode: string): string {
@@ -390,7 +451,7 @@ async function translateSegment(
   targetCode: string
 ): Promise<{ text: string; engine: 'libretranslate' | 'google_gtx' | 'mymemory' }> {
   const trimmed = segment.trim();
-  if (!trimmed || isPureFormulaOrSymbol(trimmed)) {
+  if (!trimmed || isProtectedScientificSymbol(trimmed)) {
     return { text: segment, engine: 'google_gtx' };
   }
 
@@ -400,25 +461,36 @@ async function translateSegment(
     return { text: segment, engine: 'google_gtx' };
   }
 
+  // Exact scientific dictionary override when target is Arabic
+  if (targetCode === 'ar') {
+    const exactAr = lookupScientificArabicOverride(trimmed);
+    if (exactAr) {
+      const leading = segment.match(/^\s*/)?.[0] || '';
+      const trailing = segment.match(/\s*$/)?.[0] || '';
+      return { text: `${leading}${exactAr}${trailing}`, engine: 'google_gtx' };
+    }
+  }
+
   const cacheKey = `${effectiveSource}|${targetCode}|${trimmed}`;
   const cached = sessionTranslationCache.get(cacheKey);
   if (cached) {
     return { text: cached, engine: 'google_gtx' };
   }
 
-  // Preserve leading/trailing whitespace
   const leading = segment.match(/^\s*/)?.[0] || '';
   const trailing = segment.match(/\s*$/)?.[0] || '';
+  const { masked, tokens } = maskProtectedInlineTokens(trimmed);
 
   // 1. Try LibreTranslate first unless already blocked/requiring key this session
   if (!libreTranslateBlockedForSession) {
     try {
       const ltResult = await translateViaLibreTranslate(
-        trimmed,
+        masked,
         sourceCode === 'auto' ? 'auto' : effectiveSource,
         targetCode
       );
-      const formatted = `${leading}${ltResult}${trailing}`;
+      const restored = restoreProtectedInlineTokens(ltResult, tokens);
+      const formatted = `${leading}${restored}${trailing}`;
       sessionTranslationCache.set(cacheKey, formatted);
       return { text: formatted, engine: 'libretranslate' };
     } catch {
@@ -429,9 +501,10 @@ async function translateSegment(
   // 2. Try Google GTX (with 1 quick retry on transient rate-limit/network glitch)
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const gtxResult = await translateViaGoogleGtx(trimmed, effectiveSource, targetCode);
-      if (gtxResult.trim() && gtxResult.trim().toLowerCase() !== trimmed.toLowerCase()) {
-        const formatted = `${leading}${gtxResult}${trailing}`;
+      const gtxResult = await translateViaGoogleGtx(masked, effectiveSource, targetCode);
+      if (gtxResult.trim() && gtxResult.trim().toLowerCase() !== masked.toLowerCase()) {
+        const restored = restoreProtectedInlineTokens(gtxResult, tokens);
+        const formatted = `${leading}${restored}${trailing}`;
         sessionTranslationCache.set(cacheKey, formatted);
         return { text: formatted, engine: 'google_gtx' };
       }
@@ -443,14 +516,48 @@ async function translateSegment(
   }
 
   // 3. Automatic Fallback to MyMemory API
-  const mmResult = await translateViaMyMemory(trimmed, effectiveSource, targetCode);
-  const formatted = `${leading}${mmResult}${trailing}`;
+  const mmResult = await translateViaMyMemory(masked, effectiveSource, targetCode);
+  const restored = restoreProtectedInlineTokens(mmResult, tokens);
+  const formatted = `${leading}${restored}${trailing}`;
   sessionTranslationCache.set(cacheKey, formatted);
   return { text: formatted, engine: 'mymemory' };
 }
 
 /**
- * Translate full multi-paragraph document text 100% client-side with progress callback.
+ * Try server-side Gemini scientific batch translation first; returns null if unavailable.
+ */
+async function tryServerBatchTranslate(
+  items: string[],
+  sourceLangLabel: string,
+  targetLangLabel: string
+): Promise<string[] | null> {
+  try {
+    const res = await fetchWithTimeout(
+      '/api/translate-batch',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items,
+          sourceLang: sourceLangLabel || 'auto',
+          targetLang: targetLangLabel,
+        }),
+      },
+      30000
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data?.success && Array.isArray(data.translations) && data.translations.length === items.length) {
+      return data.translations;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Translate full multi-paragraph document text with server AI scientific translation + client fallback.
  */
 export async function translateTextClientSide(
   text: string,
@@ -467,13 +574,32 @@ export async function translateTextClientSide(
   const sourceCode = resolveLangCode(sourceLangLabel);
   const chunks = splitIntoChunks(cleanInput, 420);
 
+  onProgress?.({
+    percent: 10,
+    status: `جاري تجهيز ${chunks.length} مقطع للترجمة العلمية الدقيقة...`,
+  });
+
+  // Try server scientific Gemini engine in batches first
+  if (chunks.length <= 60) {
+    const aiBatch = await tryServerBatchTranslate(chunks, sourceLangLabel, targetLangLabel);
+    if (aiBatch) {
+      const guarded = aiBatch.map((t, idx) =>
+        isProtectedScientificSymbol(chunks[idx]) ? chunks[idx] : t
+      );
+      onProgress?.({
+        percent: 100,
+        status: 'اكتملت الترجمة العلمية بنجاح!',
+        engine: 'gemini_ai',
+      });
+      return {
+        translatedText: guarded.join('\n'),
+        engineUsed: 'gemini_ai',
+      };
+    }
+  }
+
   const enginesUsed = new Set<string>();
   const translatedChunks: string[] = [];
-
-  onProgress?.({
-    percent: 5,
-    status: `جاري تجهيز ${chunks.length} مقطع للترجمة...`,
-  });
 
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
@@ -493,7 +619,7 @@ export async function translateTextClientSide(
         : res.engine === 'google_gtx'
         ? 'Neural Translate'
         : 'MyMemory';
-    const pct = Math.min(98, Math.round(((i + 1) / chunks.length) * 95) + 3);
+    const pct = Math.min(98, Math.round(((i + 1) / chunks.length) * 90) + 8);
     onProgress?.({
       percent: pct,
       status: `تمت ترجمة ${i + 1} من ${chunks.length} (${engineLabel})`,
@@ -523,35 +649,84 @@ export async function translateTextClientSide(
 }
 
 /**
- * Batch translate an array of strings (for DOCX/XLSX/PPTX nodes & Q&As) client-side with parallel concurrency.
+ * Batch translate an array of strings (for DOCX/XLSX/PPTX/PDF nodes) with server AI + client fallback.
  */
 export async function translateBatchClientSide(
   items: string[],
   targetLangLabel: string,
-  onProgress?: (processed: number, total: number) => void
+  onProgress?: (processed: number, total: number) => void,
+  sourceLangLabel: string = 'auto'
 ): Promise<string[]> {
   if (!items.length) return [];
   const targetCode = resolveLangCode(targetLangLabel);
-  const results: string[] = new Array(items.length);
-  let completed = 0;
+  const sourceCode = resolveLangCode(sourceLangLabel);
+
+  // Separate protected symbols vs translatable items
+  const translatableIndices: number[] = [];
+  const translatableTexts: string[] = [];
+  const results: string[] = [...items];
+
+  items.forEach((raw, idx) => {
+    const trimmed = (raw || '').trim();
+    if (!trimmed || isProtectedScientificSymbol(trimmed)) {
+      results[idx] = raw;
+      return;
+    }
+    if (targetCode === 'ar') {
+      const exactAr = lookupScientificArabicOverride(trimmed);
+      if (exactAr) {
+        const leading = raw.match(/^\s*/)?.[0] || '';
+        const trailing = raw.match(/\s*$/)?.[0] || '';
+        results[idx] = `${leading}${exactAr}${trailing}`;
+        return;
+      }
+    }
+    translatableIndices.push(idx);
+    translatableTexts.push(raw);
+  });
+
+  if (translatableTexts.length === 0) {
+    onProgress?.(items.length, items.length);
+    return results;
+  }
+
+  // Try server batch first (in groups of 40)
+  let serverSucceeded = true;
+  for (let start = 0; start < translatableTexts.length; start += 40) {
+    const slice = translatableTexts.slice(start, start + 40);
+    const aiOut = await tryServerBatchTranslate(slice, sourceLangLabel, targetLangLabel);
+    if (!aiOut) {
+      serverSucceeded = false;
+      break;
+    }
+    aiOut.forEach((val, offset) => {
+      const origIdx = translatableIndices[start + offset];
+      results[origIdx] = val || items[origIdx];
+    });
+    onProgress?.(Math.min(items.length, start + slice.length), items.length);
+  }
+
+  if (serverSucceeded) {
+    onProgress?.(items.length, items.length);
+    return results;
+  }
+
+  let completed = items.length - translatableTexts.length;
   const CONCURRENCY = 2;
 
-  const translateOne = async (index: number): Promise<void> => {
-    const item = items[index];
-    if (!item || !item.trim() || isPureFormulaOrSymbol(item)) {
-      results[index] = item;
-    } else {
-      try {
-        const subChunks = splitIntoChunks(item, 420);
-        const translatedParts: string[] = [];
-        for (const sc of subChunks) {
-          const r = await translateSegment(sc, 'auto', targetCode);
-          translatedParts.push(r.text);
-        }
-        results[index] = translatedParts.join(' ');
-      } catch {
-        results[index] = item;
+  const translateOne = async (pos: number): Promise<void> => {
+    const idx = translatableIndices[pos];
+    const item = items[idx];
+    try {
+      const subChunks = splitIntoChunks(item, 420);
+      const translatedParts: string[] = [];
+      for (const sc of subChunks) {
+        const r = await translateSegment(sc, sourceCode, targetCode);
+        translatedParts.push(r.text);
       }
+      results[idx] = translatedParts.join(' ');
+    } catch {
+      results[idx] = item;
     }
     completed += 1;
     if (completed % 2 === 0 || completed === items.length) {
@@ -559,12 +734,12 @@ export async function translateBatchClientSide(
     }
   };
 
-  for (let start = 0; start < items.length; start += CONCURRENCY) {
-    const sliceIndices: number[] = [];
-    for (let j = start; j < Math.min(start + CONCURRENCY, items.length); j++) {
-      sliceIndices.push(j);
+  for (let start = 0; start < translatableIndices.length; start += CONCURRENCY) {
+    const slicePositions: number[] = [];
+    for (let j = start; j < Math.min(start + CONCURRENCY, translatableIndices.length); j++) {
+      slicePositions.push(j);
     }
-    await Promise.all(sliceIndices.map((idx) => translateOne(idx)));
+    await Promise.all(slicePositions.map((pos) => translateOne(pos)));
   }
 
   return results;

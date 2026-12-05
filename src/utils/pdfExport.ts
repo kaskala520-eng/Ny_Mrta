@@ -1,5 +1,5 @@
 import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
+import { safeHtml2Canvas } from './safeHtml2Canvas';
 import { WORLD_LANGUAGES, isRtlLangCode, resolveLangCode } from './clientTranslator';
 
 export interface PDFExportOptions {
@@ -241,7 +241,7 @@ export async function exportAsPDF(options: PDFExportOptions): Promise<void> {
 
   try {
     // 2. Render container to high-res canvas (scale 2 gives retina 192dpi crisp text)
-    const canvas = await html2canvas(container, {
+    const canvas = await safeHtml2Canvas(container, {
       scale: 2,
       useCORS: true,
       logging: false,

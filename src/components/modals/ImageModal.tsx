@@ -25,6 +25,7 @@ import { translateTextClientSide, buildTxtBlob, buildWordDocBlob } from '../../u
 import { renderTextToPdfBlob } from '../../utils/clientAiTools';
 import { triggerFileDownload } from '../../utils/exactDocumentTranslator';
 import { ToolProgressBar } from '../ToolProgressBar';
+import { ShareResultButton } from '../ShareResultButton';
 import { CommandAuditMeta } from '../../types';
 import { uploadFileToCloudOrServer } from '../../utils/cloudStorage';
 
@@ -84,6 +85,15 @@ export const ImageModal: React.FC<ImageModalProps> = ({
   const [progressPct, setProgressPct] = useState(0);
   const [progressLabel, setProgressLabel] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [editedImageResult, setEditedImageResult] = useState<{
+    fileName: string;
+    width: number;
+    height: number;
+  } | null>(null);
+  const [multiPdfResult, setMultiPdfResult] = useState<{
+    fileName: string;
+    pages: number;
+  } | null>(null);
 
   if (!isOpen) return null;
 
@@ -172,6 +182,7 @@ export const ImageModal: React.FC<ImageModalProps> = ({
 
       setProgressPct(100);
       setProgressLabel(isRTL ? `تم تعديل وتحميل ${outName} بنجاح!` : `Downloaded ${outName}!`);
+      setEditedImageResult({ fileName: outName, width: canvas.width, height: canvas.height });
 
       onSaveFile(
         isRTL ? `صورة معدلة: ${outName}` : `Edited Image: ${outName}`,
@@ -486,6 +497,7 @@ export const ImageModal: React.FC<ImageModalProps> = ({
           ? `تم دمج وتحميل ${pdfImages.length} صورة داخل ${outName} بنجاح!`
           : `Downloaded ${outName} (${pdfImages.length} pages)!`
       );
+      setMultiPdfResult({ fileName: outName, pages: pdfImages.length });
 
       onSaveFile(
         isRTL ? `دمج ${pdfImages.length} صور إلى PDF` : `Images to PDF (${pdfImages.length})`,
@@ -762,6 +774,29 @@ export const ImageModal: React.FC<ImageModalProps> = ({
                         : `Save & Download (${exportFormat.toUpperCase()})`}
                     </span>
                   </button>
+
+                  {editedImageResult && (
+                    <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                        {isRTL
+                          ? `تم تجهيز الصورة المعدلة: ${editedImageResult.fileName} (${editedImageResult.width}×${editedImageResult.height})`
+                          : `Edited Image Ready: ${editedImageResult.fileName} (${editedImageResult.width}×${editedImageResult.height})`}
+                      </span>
+                      <ShareResultButton
+                        title={
+                          isRTL
+                            ? `صورة معدلة: ${editedImageResult.fileName}`
+                            : `Edited Image: ${editedImageResult.fileName}`
+                        }
+                        service="image"
+                        content={
+                          isRTL
+                            ? `تم تعديل وتصدير الصورة بنجاح (${editedImageResult.fileName}) بأبعاد ${editedImageResult.width}×${editedImageResult.height} بكسل.`
+                            : `Image edited & exported (${editedImageResult.fileName}, ${editedImageResult.width}×${editedImageResult.height} px).`
+                        }
+                      />
+                    </div>
+                  )}
                 </div>
               )}
             </>
@@ -928,6 +963,16 @@ export const ImageModal: React.FC<ImageModalProps> = ({
                           <ImageIcon className="w-3.5 h-3.5" />
                           <span>{isRTL ? 'تحميل صورة مترجمة PNG' : 'Download Translated Image'}</span>
                         </button>
+                        <ShareResultButton
+                          title={
+                            isRTL
+                              ? `ترجمة صورة: ${imageName} (${targetLang})`
+                              : `Image Translation: ${imageName} (${targetLang})`
+                          }
+                          service="image"
+                          content={translatedImageText || extractedImageText}
+                          targetLang={targetLang}
+                        />
                       </div>
                     </div>
                   )}
@@ -1061,6 +1106,29 @@ export const ImageModal: React.FC<ImageModalProps> = ({
                     : `Convert & Download (${pdfImages.length}) Images as PDF`}
                 </span>
               </button>
+
+              {multiPdfResult && (
+                <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                    {isRTL
+                      ? `تم إنشاء ملف PDF من ${multiPdfResult.pages} صورة: ${multiPdfResult.fileName}`
+                      : `Built ${multiPdfResult.fileName} (${multiPdfResult.pages} pages)`}
+                  </span>
+                  <ShareResultButton
+                    title={
+                      isRTL
+                        ? `دمج ${multiPdfResult.pages} صور إلى PDF`
+                        : `Merged ${multiPdfResult.pages} Images PDF`
+                    }
+                    service="image"
+                    content={
+                      isRTL
+                        ? `تم دمج ${multiPdfResult.pages} صورة في ملف PDF واحد (${multiPdfResult.fileName}).`
+                        : `Combined ${multiPdfResult.pages} images into ${multiPdfResult.fileName}.`
+                    }
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>

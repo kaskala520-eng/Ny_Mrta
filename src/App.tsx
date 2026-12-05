@@ -1,47 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Crown, RotateCcw, ShieldAlert, Sparkles, Tv, X } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { HeroBanner } from './components/HeroBanner';
 import { ServiceCards } from './components/ServiceCards';
+import { SummaryCardsFeed } from './components/SummaryCardsFeed';
 import { UploadSection } from './components/UploadSection';
 import { TranslationBox } from './components/TranslationBox';
 import { BottomNotificationBar } from './components/BottomNotificationBar';
 import { OfflineBanner } from './components/OfflineBanner';
 import { GlobalAnnouncementBar } from './components/GlobalAnnouncementBar';
 import {
-  AdPlatformManager,
   AdBannerSlot,
+  AdPlatformManager,
   AdPlatformRuntimeConfig,
-  trackLocalAdEvent,
 } from './components/AdPlatformManager';
-import { saveOfflineFile, purgeOldCorruptedQuestionsStorage } from './utils/offlineDb';
-import { useLanguage } from './i18n/LanguageContext';
-import { ServiceType, User, CommandAuditMeta } from './types';
-import {
-  LOCAL_USER_STORAGE_KEY as TRACKING_USER_KEY,
-  syncUserToRegistry,
-  logClientCommand,
-  ADMIN_NOTIFICATIONS_EVENT,
-  fetchAdminNotificationsMerged,
-  StoredAdminNotification,
-} from './utils/adminTracking';
-import {
-  UploadedServerFile,
-  uploadFileToCloudOrServer,
-  persistOrderToServerAndCloud,
-  getCachedUploadedFile,
-  fetchRetentionDaysSetting,
-  runClientAndServerAutoDeleteSweep,
-  getUserExpiringTomorrowFiles,
-  getRetentionDaysSettingSync,
-  DAY_MS,
-} from './utils/cloudStorage';
-
-// Modals
+import { RoboConModal } from './components/modals/RoboConModal';
+import { LanguageSecretsModal } from './components/modals/LanguageSecretsModal';
+import { StudyPartnerModal } from './components/modals/StudyPartnerModal';
+import { TranslateModal } from './components/modals/TranslateModal';
+import { QuestionsModal } from './components/modals/QuestionsModal';
 import { ResearchModal } from './components/modals/ResearchModal';
 import { SolveModal } from './components/modals/SolveModal';
-import { QuestionsModal } from './components/modals/QuestionsModal';
-import { TranslateModal } from './components/modals/TranslateModal';
 import { ConvertModal } from './components/modals/ConvertModal';
 import { VoiceModal } from './components/modals/VoiceModal';
 import { ImageModal } from './components/modals/ImageModal';
@@ -50,1040 +30,1347 @@ import { StreakRewardModal } from './components/modals/StreakRewardModal';
 import { WhatsAppChatModal } from './components/modals/WhatsAppChatModal';
 import { AdminDashboardModal } from './components/modals/AdminDashboardModal';
 import { UserProfileModal } from './components/modals/UserProfileModal';
-import { SubscriptionsModal } from './components/modals/SubscriptionsModal';
+import {
+  SubscriptionPlanSpec,
+  SubscriptionsModal,
+} from './components/modals/SubscriptionsModal';
 import { MyFilesModal } from './components/modals/MyFilesModal';
 import { AuthModal } from './components/modals/AuthModal';
+import { AuthRequiredDialog } from './components/modals/AuthRequiredDialog';
+import { SharedResultModal } from './components/modals/SharedResultModal';
+import { METANY_LANG_CHANGED_EVENT, useLanguage } from './i18n/LanguageContext';
+import { SupportedLanguage } from './i18n/translations';
+import {
+  CommandAuditMeta,
+  DynamicPageContent,
+  FileRecord,
+  ServiceType,
+  User,
+  isLoggedInAccount,
+} from './types';
+import {
+  KNOWUNITY_SUMMARY_CARDS,
+  KnowunitySocialState,
+  KnowunitySummaryCardFeedItem,
+  loadKnowunitySocialState,
+} from './utils/roboconKnowunityTypes';
+import {
+  ADMIN_NOTIFICATIONS_EVENT,
+  LOCAL_USER_STORAGE_KEY as TRACKING_USER_KEY,
+  fetchAdminNotificationsMerged,
+  isAuthorizedAdminEmail,
+  logClientCommand,
+  syncUserToRegistry,
+} from './utils/adminTracking';
+import {
+  UploadedServerFile,
+  computeExpiryMeta,
+  persistOrderToServerAndCloud,
+  runClientAndServerAutoDeleteSweep,
+  uploadFileToCloudOrServer,
+} from './utils/cloudStorage';
+import {
+  purgeOldCorruptedQuestionsStorage,
+  saveOfflineFile,
+} from './utils/offlineDb';
+import {
+  SharedResultPayload,
+  clearShareParamFromUrl,
+  parseSharedResultFromUrl,
+} from './utils/shareResult';
+import { detectUserLocation } from './utils/userLocation';
+import {
+  auth,
+  fetchUserAdAndVipStatusFromFirestore,
+  onAuthStateChanged,
+  signOutGoogleAccount,
+  syncUserLocationToFirestore,
+} from './firebase';
 
 export const LOCAL_USER_STORAGE_KEY = TRACKING_USER_KEY;
 export const LOCAL_PAGES_STORAGE_KEY = 'metany_local_pages';
 export const LOCAL_PAGES_UPDATED_EVENT = 'metany:pages-updated';
 export const USERS_UPDATED_EVENT = 'metany:users-updated';
 
-function checkSecretAdminParam(): boolean {
-  if (typeof window === 'undefined') return false;
-  return new URLSearchParams(window.location.search).get('admin') === 'meta-ny-secret';
+const SECRET_ADMIN_PARAM_VALUE = 'meta-ny-secret';
+
+function isSubscriptionExpired(user: User): boolean {
+  if (!user.isVIP || !user.vipExpiresAt) return false;
+  const expMs = new Date(user.vipExpiresAt).getTime();
+  return Number.isFinite(expMs) && expMs <= Date.now();
+}
+
+function buildDefaultLocalUser(secretAdmin: boolean): User {
+  const today = new Date().toISOString().split('T')[0];
+  return {
+    id: secretAdmin ? 'admin_secret' : 'local_user',
+    name: secretAdmin ? 'مدير Meta.Ny' : 'مستخدم Meta.Ny',
+    email: '',
+    isAuthenticated: secretAdmin,
+    isAdmin: secretAdmin,
+    isVIP: false,
+    hideAds: secretAdmin,
+    isBanned: false,
+    usageCount: 0,
+    visitCount: 1,
+    dailyStreak: 1,
+    lastLoginDate: today,
+    createdAt: today,
+  };
+}
+
+function readDynamicPages(): DynamicPageContent[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_PAGES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 export default function App() {
-  const { t, isRTL } = useLanguage();
-  const isSecretAdminParam = checkSecretAdminParam();
+  const { t, isRTL, setLanguage } = useLanguage();
+
+  const [isSecretAdmin, setIsSecretAdmin] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('admin') === SECRET_ADMIN_PARAM_VALUE;
+    } catch {
+      return false;
+    }
+  });
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState('home');
+  const [activeTab, setActiveTab] = useState<string>('home');
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
+  const [activeService, setActiveService] = useState<ServiceType | null>(null);
 
-  // Admin privilege comes EITHER from the secret URL flag OR authenticated hashed admin email login
-  const hasAdminPrivilege = Boolean(isSecretAdminParam || currentUser?.isAdmin);
-
-  // Active files and document state
+  // Uploaded document state shared across Hero, Upload, TranslationBox & Modals
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [selectedFileServerMeta, setSelectedFileServerMeta] = useState<UploadedServerFile | null>(null);
-  const [extractedContent, setExtractedContent] = useState<string>('');
-  const [translatedResult, setTranslatedResult] = useState<string>('');
-
-  // Modals state
-  const [activeModal, setActiveModal] = useState<
-    ServiceType | 'profile' | 'admin' | 'my-files' | 'subscriptions' | 'chat' | 'auth' | null
-  >(null);
-  const [showAdModal, setShowAdModal] = useState(false);
-  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
-  const [showStreakModal, setShowStreakModal] = useState(false);
-  const [translationOptions, setTranslationOptions] = useState<{
-    text: string;
-    targetLang: string;
-    mode: 'single' | 'dual';
-  } | null>(null);
-
-  // Dynamic texts stored locally
-  const [heroText, setHeroText] = useState<string | null>(null);
-  const [bottomNotice, setBottomNotice] = useState<string | null>(null);
-  const [adConfig, setAdConfig] = useState<AdPlatformRuntimeConfig | null>(null);
-
-  // Admin controls & simulation ONLY exist when admin privilege is verified
-  const [isTrialSimulation, setIsTrialSimulation] = useState<boolean>(() => {
-    if (!checkSecretAdminParam()) return false;
-    return localStorage.getItem('metany_admin_trial_mode') === 'true';
-  });
-
-  const [trialUsageCount, setTrialUsageCount] = useState<number>(() => {
-    return parseInt(localStorage.getItem('metany_trial_usage_count') || '0', 10);
-  });
-
-  const [trialToast, setTrialToast] = useState<string | null>(null);
-  const [expiringTomorrowFilesCount, setExpiringTomorrowFilesCount] = useState(0);
-  const [expiringBannerDismissed, setExpiringBannerDismissed] = useState(false);
-  const [unreadAdminNotifs, setUnreadAdminNotifs] = useState(0);
-  const [liveAdminToast, setLiveAdminToast] = useState<StoredAdminNotification | null>(null);
-
-  const providerDisplayName =
-    adConfig?.provider === 'hilltopads'
-      ? 'HilltopAds'
-      : adConfig?.provider === 'admaven'
-      ? 'AdMaven'
-      : adConfig?.provider === 'popads'
-      ? 'PopAds'
-      : adConfig?.provider === 'aads'
-      ? 'A-ADS'
-      : adConfig?.provider === 'adsterra_direct'
-      ? 'Adsterra'
-      : 'Partner Ads';
-
-  const effectiveUser: User | null = currentUser
-    ? hasAdminPrivilege && isTrialSimulation
-      ? {
-          ...currentUser,
-          isAdmin: false,
-          isVIP: false,
-          hideAds: false,
-          usageCount: trialUsageCount,
-          dailyStreak: currentUser.dailyStreak || 7,
-        }
-      : {
-          ...currentUser,
-          isAdmin: hasAdminPrivilege,
-        }
-    : null;
-
-  const isBannedUser = Boolean(effectiveUser?.isBanned && !hasAdminPrivilege);
-
-  const handleToggleTrialSimulation = () => {
-    if (!hasAdminPrivilege) return;
-    setIsTrialSimulation((prev) => {
-      const next = !prev;
-      localStorage.setItem('metany_admin_trial_mode', next ? 'true' : 'false');
-      if (next) {
-        setTrialToast(
-          '🎮 تم تفعيل وضع تجربة المستخدم! أنت الآن تختبر الموقع تماماً كما يظهر للمستخدم في فترة التجربة.'
-        );
-      } else {
-        setTrialToast('🛡️ تم إيقاف وضع التجربة والعودة للوضع الرئيسي.');
+  const [uploadedServerFile, setUploadedServerFile] =
+    useState<UploadedServerFile | null>(null);
+  const [documentContent, setDocumentContent] = useState<string>('');
+  const [translationInitialOptions, setTranslationInitialOptions] = useState<
+    | {
+        text: string;
+        targetLang: string;
+        mode: 'single' | 'dual';
       }
-      setTimeout(() => setTrialToast(null), 5000);
-      return next;
-    });
-  };
+    | undefined
+  >(undefined);
 
-  const handleResetTrial = (targetCount: number = 0) => {
-    if (!hasAdminPrivilege) return;
-    setTrialUsageCount(targetCount);
-    localStorage.setItem('metany_trial_usage_count', String(targetCount));
-    setTrialToast(
-      targetCount === 0
-        ? '🔄 تم تصفير عداد التجربة إلى (0)!'
-        : '📺 تم ضبط العداد إلى (1) لاختبار نافذة الإعلان.'
-    );
-    setTimeout(() => setTrialToast(null), 4000);
-  };
+  // Knowunity summary card state
+  const [selectedSummaryCard, setSelectedSummaryCard] =
+    useState<KnowunitySummaryCardFeedItem | null>(null);
+  const [knowunitySocialState, setKnowunitySocialState] =
+    useState<KnowunitySocialState>(() => loadKnowunitySocialState());
 
-  // Initialize local client-side user, track visit count, & sync dynamic page overrides
+  // Admin preview & trial simulation state
+  const [isTrialSimulation, setIsTrialSimulation] = useState<boolean>(false);
+  const [trialUsageCount, setTrialUsageCount] = useState<number>(0);
+  const [adminNotificationBadgeCount, setAdminNotificationBadgeCount] =
+    useState<number>(0);
+
+  // Modals & UI banners
+  const [authOpen, setAuthOpen] = useState<boolean>(false);
+  const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('login');
+  const [authPromptOpen, setAuthPromptOpen] = useState<boolean>(false);
+  const [profileOpen, setProfileOpen] = useState<boolean>(false);
+  const [myFilesOpen, setMyFilesOpen] = useState<boolean>(false);
+  const [subsOpen, setSubsOpen] = useState<boolean>(false);
+  const [subsRenewOpen, setSubsRenewOpen] = useState<boolean>(false);
+  const [adminOpen, setAdminOpen] = useState<boolean>(false);
+  const [chatOpen, setChatOpen] = useState<boolean>(false);
+  const [studyPartnerOpen, setStudyPartnerOpen] = useState<boolean>(false);
+  const [streakOpen, setStreakOpen] = useState<boolean>(false);
+  const [sharedPayload, setSharedPayload] =
+    useState<SharedResultPayload | null>(() => parseSharedResultFromUrl());
+
+  const [adConfig, setAdConfig] = useState<AdPlatformRuntimeConfig | null>(null);
+  const [adModalOpen, setAdModalOpen] = useState<boolean>(false);
+  const adResolverRef = useRef<((allowed: boolean) => void) | null>(null);
+
+  const [dynamicPages, setDynamicPages] = useState<DynamicPageContent[]>(() =>
+    readDynamicPages()
+  );
+  const [inlineAlert, setInlineAlert] = useState<string | null>(null);
+
+  const persistUser = useCallback((nextUser: User) => {
+    const synced = syncUserToRegistry(nextUser);
+    try {
+      localStorage.setItem(LOCAL_USER_STORAGE_KEY, JSON.stringify(synced));
+    } catch {
+      // ignore storage quota errors
+    }
+    setCurrentUser(synced);
+    return synced;
+  }, []);
+
+  // Boot: restore user, streak tracking, subscription expiration check, auto-delete sweep & geo-location
   useEffect(() => {
     void purgeOldCorruptedQuestionsStorage();
+
     const today = new Date().toISOString().split('T')[0];
+    const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+    let loaded: User | null = null;
 
     try {
-      const rawUser = localStorage.getItem(LOCAL_USER_STORAGE_KEY);
-      let loadedUser: User | null = rawUser ? JSON.parse(rawUser) : null;
-
-      if (!loadedUser) {
-        loadedUser = {
-          id: isSecretAdminParam ? 'local_secret_admin' : 'local_user',
-          name: isSecretAdminParam
-            ? isRTL
-              ? 'مشرف النظام'
-              : 'System Admin'
-            : isRTL
-            ? 'مستخدم Meta.Ny'
-            : 'Meta.Ny User',
-          email: '',
-          isAdmin: isSecretAdminParam,
-          isVIP: isSecretAdminParam,
-          hideAds: isSecretAdminParam,
-          isBanned: false,
-          usageCount: 0,
-          visitCount: 1,
-          dailyStreak: 1,
-          lastLoginDate: today,
-          createdAt: today,
-        };
-      } else {
-        const lastDate = new Date(loadedUser.lastLoginDate || today);
-        const currDate = new Date(today);
-        const diffDays = Math.round((currDate.getTime() - lastDate.getTime()) / (1000 * 3600 * 24));
-        let nextStreak = loadedUser.dailyStreak || 1;
-        if (diffDays === 1) nextStreak += 1;
-        else if (diffDays > 1) nextStreak = 1;
-
-        const sessionAdmin = Boolean(
-          isSecretAdminParam || (loadedUser.id === 'local_secret_admin' && loadedUser.isAdmin)
-        );
-
-        loadedUser = {
-          ...loadedUser,
-          email: sessionAdmin ? '' : loadedUser.email || '',
-          isAdmin: sessionAdmin,
-          visitCount: (loadedUser.visitCount || 0) + 1,
-          dailyStreak: nextStreak,
-          lastLoginDate: today,
-        };
+      const raw = localStorage.getItem(LOCAL_USER_STORAGE_KEY);
+      if (raw) {
+        loaded = JSON.parse(raw) as User;
       }
-
-      const synced = syncUserToRegistry(loadedUser);
-      localStorage.setItem(LOCAL_USER_STORAGE_KEY, JSON.stringify(synced));
-      setCurrentUser(synced);
     } catch {
-      const fallbackUser: User = {
-        id: isSecretAdminParam ? 'local_secret_admin' : 'local_user',
-        name: isRTL ? 'مستخدم Meta.Ny' : 'Meta.Ny User',
-        email: '',
-        isAdmin: isSecretAdminParam,
-        isVIP: isSecretAdminParam,
-        hideAds: isSecretAdminParam,
-        isBanned: false,
-        usageCount: 0,
-        visitCount: 1,
-        dailyStreak: 1,
-        lastLoginDate: today,
-        createdAt: today,
-      };
-      setCurrentUser(fallbackUser);
+      loaded = null;
     }
 
-    const handleUsersSync = () => {
+    if (!loaded || !loaded.id) {
+      loaded = buildDefaultLocalUser(isSecretAdmin);
+    } else {
+      const prevDate = loaded.lastLoginDate;
+      let nextStreak = loaded.dailyStreak || 1;
+      if (prevDate && prevDate !== today) {
+        nextStreak = prevDate === yesterday ? nextStreak + 1 : 1;
+      }
+
+      const expired = isSubscriptionExpired(loaded);
+      loaded = {
+        ...loaded,
+        isAuthenticated: Boolean(
+          loaded.isAuthenticated ||
+            isSecretAdmin ||
+            (loaded.id !== 'local_user' && Boolean(loaded.email))
+        ),
+        isAdmin: Boolean(loaded.isAdmin || isSecretAdmin),
+        hideAds: Boolean(loaded.hideAds || loaded.isAdmin || isSecretAdmin),
+        visitCount: prevDate !== today ? (loaded.visitCount || 1) + 1 : loaded.visitCount || 1,
+        dailyStreak: nextStreak,
+        lastLoginDate: today,
+        ...(expired
+          ? {
+              isVIP: false,
+              hideAds: Boolean(loaded.isAdmin || isSecretAdmin),
+              subscriptionExpired: true,
+              lastExpiredPlan: loaded.vipPlan,
+            }
+          : {}),
+      };
+    }
+
+    const synced = persistUser(loaded);
+
+    void detectUserLocation()
+      .then((loc) => {
+        if (!loc || loc.countryCode === 'XX') return;
+        setCurrentUser((prev) => {
+          if (!prev) return prev;
+          const updated: User = {
+            ...prev,
+            country: loc.countryAr || loc.country,
+            countryCode: loc.countryCode,
+            city: loc.city,
+            region: loc.region,
+            timezone: loc.timezone,
+            location: loc,
+          };
+          const res = syncUserToRegistry(updated);
+          try {
+            localStorage.setItem(LOCAL_USER_STORAGE_KEY, JSON.stringify(res));
+          } catch {
+            // ignore
+          }
+          return res;
+        });
+        if (auth.currentUser?.uid) {
+          void syncUserLocationToFirestore(auth.currentUser.uid, loc).catch(() => {});
+        }
+      })
+      .catch(() => {});
+
+    void runClientAndServerAutoDeleteSweep(Boolean(synced.isAdmin)).catch(() => {});
+
+    if (synced.id && synced.id !== 'local_user' && !synced.isAdmin && !isSecretAdmin) {
+      void fetch(`/api/users/${encodeURIComponent(synced.id)}/ad-status`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((statusData) => {
+          if (!statusData?.success) return;
+          setCurrentUser((prev) => {
+            if (!prev || prev.id !== synced.id) return prev;
+            const nextVip = Boolean(statusData.isVIP);
+            const nextVipExp = typeof statusData.vipExpiresAt === 'string' ? statusData.vipExpiresAt : prev.vipExpiresAt;
+            const expiredNow = nextVip && nextVipExp ? isSubscriptionExpired({ ...prev, isVIP: nextVip, vipExpiresAt: nextVipExp }) : false;
+            const nextUser: User = {
+              ...prev,
+              isVIP: expiredNow ? false : nextVip,
+              vipExpiresAt: expiredNow ? undefined : nextVipExp,
+              hideAds: Boolean(statusData.hideAds),
+              isBanned: Boolean(statusData.isBanned),
+            };
+            const res = syncUserToRegistry(nextUser);
+            try {
+              localStorage.setItem(LOCAL_USER_STORAGE_KEY, JSON.stringify(res));
+            } catch {
+              // ignore
+            }
+            return res;
+          });
+        })
+        .catch(() => {});
+    }
+  }, [isSecretAdmin, persistUser]);
+
+  // Listen to Firebase Auth state changes
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      if (!fbUser) return;
+      void (async () => {
+        const email = fbUser.email || '';
+        const [verifiedAdmin, remoteFlags] = await Promise.all([
+          isAuthorizedAdminEmail(email),
+          fbUser.emailVerified
+            ? fetchUserAdAndVipStatusFromFirestore(fbUser.uid).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        if (verifiedAdmin) {
+          setIsSecretAdmin(true);
+        }
+        setCurrentUser((prev) => {
+          const today = new Date().toISOString().split('T')[0];
+          const base = prev || buildDefaultLocalUser(verifiedAdmin);
+          const resolvedAdmin = Boolean(base.isAdmin || verifiedAdmin);
+          const resolvedVip = resolvedAdmin
+            ? true
+            : remoteFlags
+            ? Boolean(remoteFlags.isVIP)
+            : Boolean(base.isVIP);
+          const resolvedVipExp = remoteFlags?.vipExpiresAt ?? base.vipExpiresAt;
+          const vipExpired =
+            !resolvedAdmin &&
+            resolvedVip &&
+            resolvedVipExp
+              ? isSubscriptionExpired({ ...base, isVIP: resolvedVip, vipExpiresAt: resolvedVipExp })
+              : false;
+          const resolvedHideAds = resolvedAdmin
+            ? true
+            : remoteFlags
+            ? Boolean(remoteFlags.hideAds || (resolvedVip && !vipExpired))
+            : Boolean(base.hideAds || (resolvedVip && !vipExpired));
+
+          const merged: User = {
+            ...base,
+            id: fbUser.uid,
+            name: fbUser.displayName || base.name || email.split('@')[0] || 'Meta.Ny User',
+            email: verifiedAdmin ? '' : email || base.email,
+            isAuthenticated: true,
+            isAdmin: resolvedAdmin,
+            isVIP: vipExpired ? false : resolvedVip,
+            vipExpiresAt: vipExpired ? undefined : resolvedVipExp,
+            hideAds: resolvedHideAds,
+            isBanned: resolvedAdmin ? false : (remoteFlags ? Boolean(remoteFlags.isBanned) : Boolean(base.isBanned)),
+            lastLoginDate: today,
+          };
+          const synced = syncUserToRegistry(merged);
+          try {
+            localStorage.setItem(LOCAL_USER_STORAGE_KEY, JSON.stringify(synced));
+          } catch {
+            // ignore
+          }
+          return synced;
+        });
+      })();
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Listen to dynamic pages & user registry updates
+  useEffect(() => {
+    const refreshPages = () => setDynamicPages(readDynamicPages());
+    const refreshUserFromStorage = () => {
       try {
         const raw = localStorage.getItem(LOCAL_USER_STORAGE_KEY);
         if (raw) {
-          setCurrentUser(JSON.parse(raw));
+          const parsed = JSON.parse(raw) as User;
+          setCurrentUser(parsed);
         }
       } catch {
         // ignore
       }
     };
-
-    const loadDynamicPages = () => {
-      try {
-        const rawPages = localStorage.getItem(LOCAL_PAGES_STORAGE_KEY);
-        if (!rawPages) {
-          setHeroText(null);
-          setBottomNotice(null);
-          return;
-        }
-        const pages = JSON.parse(rawPages);
-        if (Array.isArray(pages)) {
-          const hero = pages.find((p: any) => p.key === 'hero_welcome');
-          const notice = pages.find((p: any) => p.key === 'bottom_notice');
-          const defaultHero =
-            'مرحباً بك في Meta.Ny - مساحتك الذكية للمستندات والترجمة والأسئلة والصوت والبحوث.';
-          const defaultNotice =
-            'يمكنك الآن استخدام التطبيق مجاناً مرّة واحدة، وبعد ذلك يمكنك مشاهدة 3 إعلانات أو الاشتراك في أحد الباقات.';
-          setHeroText(hero?.content && hero.content !== defaultHero ? hero.content : null);
-          setBottomNotice(notice?.content && notice.content !== defaultNotice ? notice.content : null);
-        }
-      } catch {
-        // Ignore malformed local storage
-      }
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === LOCAL_PAGES_STORAGE_KEY) refreshPages();
+      if (e.key === LOCAL_USER_STORAGE_KEY) refreshUserFromStorage();
     };
 
-    loadDynamicPages();
-    window.addEventListener(LOCAL_PAGES_UPDATED_EVENT, loadDynamicPages);
-    window.addEventListener(USERS_UPDATED_EVENT, handleUsersSync);
-
-    // Initialize file retention setting, run expired file cleanup sweep, & check expiring-tomorrow files
-    const checkLifecycleAndExpiry = async () => {
-      await fetchRetentionDaysSetting();
-      await runClientAndServerAutoDeleteSweep(isSecretAdminParam);
-      const expiring = await getUserExpiringTomorrowFiles('local_user');
-      setExpiringTomorrowFilesCount(expiring.length);
-    };
-    void checkLifecycleAndExpiry();
-    const expiryInterval = setInterval(() => {
-      void checkLifecycleAndExpiry();
-    }, 5 * 60 * 1000);
-
+    window.addEventListener(LOCAL_PAGES_UPDATED_EVENT, refreshPages);
+    window.addEventListener(USERS_UPDATED_EVENT, refreshUserFromStorage);
+    window.addEventListener('storage', handleStorage);
     return () => {
-      window.removeEventListener(LOCAL_PAGES_UPDATED_EVENT, loadDynamicPages);
-      window.removeEventListener(USERS_UPDATED_EVENT, handleUsersSync);
-      clearInterval(expiryInterval);
+      window.removeEventListener(LOCAL_PAGES_UPDATED_EVENT, refreshPages);
+      window.removeEventListener(USERS_UPDATED_EVENT, refreshUserFromStorage);
+      window.removeEventListener('storage', handleStorage);
     };
-  }, [isSecretAdminParam, isRTL]);
+  }, []);
 
-  // Listen for instant admin notifications ONLY when admin privilege is verified
+  // Refresh unread admin notification count for authorized admins
   useEffect(() => {
-    if (!hasAdminPrivilege || isTrialSimulation) {
-      setUnreadAdminNotifs(0);
-      setLiveAdminToast(null);
+    if (!isSecretAdmin && !currentUser?.isAdmin) {
+      setAdminNotificationBadgeCount(0);
       return;
     }
 
-    const syncAdminNotifs = async () => {
-      const all = await fetchAdminNotificationsMerged();
-      setUnreadAdminNotifs(all.filter((n) => !n.read).length);
-    };
-    void syncAdminNotifs();
-
-    const onNewAdminNotif = (ev: Event) => {
-      const detail = (ev as CustomEvent<StoredAdminNotification>)?.detail;
-      if (detail) {
-        setLiveAdminToast(detail);
-        setTimeout(() => {
-          setLiveAdminToast((prev) => (prev?.id === detail.id ? null : prev));
-        }, 6500);
+    const loadNotifs = async () => {
+      try {
+        const list = await fetchAdminNotificationsMerged();
+        setAdminNotificationBadgeCount(list.filter((n) => !n.read).length);
+      } catch {
+        // ignore
       }
-      void syncAdminNotifs();
     };
 
-    window.addEventListener(ADMIN_NOTIFICATIONS_EVENT, onNewAdminNotif);
-    return () => {
-      window.removeEventListener(ADMIN_NOTIFICATIONS_EVENT, onNewAdminNotif);
+    void loadNotifs();
+    const handleEvent = () => void loadNotifs();
+    window.addEventListener(ADMIN_NOTIFICATIONS_EVENT, handleEvent);
+    return () => window.removeEventListener(ADMIN_NOTIFICATIONS_EVENT, handleEvent);
+  }, [isSecretAdmin, currentUser?.isAdmin]);
+
+  // Effective user accounts for Admin Trial Simulation Preview
+  const effectiveUser = useMemo<User | null>(() => {
+    if (!currentUser) return null;
+    if (isSecretAdmin && isTrialSimulation) {
+      return {
+        ...currentUser,
+        isAdmin: false,
+        isVIP: false,
+        hideAds: false,
+        usageCount: trialUsageCount,
+      };
+    }
+    return currentUser;
+  }, [currentUser, isSecretAdmin, isTrialSimulation, trialUsageCount]);
+
+  const welcomeText = useMemo(() => {
+    const found = dynamicPages.find((p) => p.key === 'hero_welcome');
+    return found?.content?.trim() || undefined;
+  }, [dynamicPages]);
+
+  const noticeText = useMemo(() => {
+    const found = dynamicPages.find((p) => p.key === 'bottom_notice');
+    return found?.content?.trim() || undefined;
+  }, [dynamicPages]);
+
+  const requireLoggedIn = useCallback((): boolean => {
+    if (isLoggedInAccount(effectiveUser)) {
+      return true;
+    }
+    setAuthPromptOpen(true);
+    return false;
+  }, [effectiveUser]);
+
+  // Persist site language preference onto signed-in user account when explicitly changed
+  useEffect(() => {
+    const onLangChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<any>)?.detail;
+      const nextLang = typeof detail === 'string' ? detail : detail?.language;
+      const mode = typeof detail === 'object' ? detail?.mode : 'manual';
+      if (!nextLang) return;
+      if (mode === 'auto') {
+        if (currentUser && isLoggedInAccount(currentUser) && currentUser.preferredLanguage) {
+          persistUser({ ...currentUser, preferredLanguage: undefined });
+        }
+        return;
+      }
+      if (currentUser && isLoggedInAccount(currentUser) && currentUser.preferredLanguage !== nextLang) {
+        persistUser({ ...currentUser, preferredLanguage: nextLang });
+      }
     };
-  }, [hasAdminPrivilege, isTrialSimulation]);
+    window.addEventListener(METANY_LANG_CHANGED_EVENT, onLangChanged);
+    return () => window.removeEventListener(METANY_LANG_CHANGED_EVENT, onLangChanged);
+  }, [currentUser, persistUser]);
 
-  // Role switch inside admin bar only
-  const handleSwitchRole = (role: 'admin' | 'regular') => {
-    if (!hasAdminPrivilege || !currentUser) return;
-    const nextUser: User = {
-      ...currentUser,
-      isAdmin: role === 'admin',
-      isVIP: role === 'admin',
-      hideAds: role === 'admin',
-    };
-    const synced = syncUserToRegistry(nextUser);
-    setCurrentUser(synced);
-    localStorage.setItem(LOCAL_USER_STORAGE_KEY, JSON.stringify(synced));
-  };
-
-  // Client-side execution gate: enforces ban check, trial simulation (when admin tests it), and usage + command tracking
-  const checkAdOrVIP = async (): Promise<boolean> => {
-    if (!currentUser) return true;
-
-    const toolCmd = activeModal ? String(activeModal) : 'workspace_tool';
-
-    if (currentUser.isBanned && !hasAdminPrivilege) {
+  const checkAdOrVIP = useCallback(async (): Promise<boolean> => {
+    if (!requireLoggedIn()) {
+      return false;
+    }
+    if (effectiveUser?.isBanned) {
+      setInlineAlert(
+        isRTL
+          ? 'تم تقييد استخدام الأدوات لهذا الحساب حالياً.'
+          : 'Tool access is currently restricted for this account.'
+      );
       logClientCommand({
-        userId: currentUser.id,
-        userName: currentUser.name,
-        command: toolCmd,
-        details: isRTL ? 'محاولة تشغيل أداة لحساب محظور' : 'Blocked tool execution for banned profile',
+        userId: effectiveUser.id,
+        userName: effectiveUser.name,
+        command: 'access_check',
+        details: 'Blocked attempt from banned user',
         status: 'blocked',
       });
-      setTrialToast(
-        isRTL
-          ? '🚫 عذراً، هذا الحساب محظور حالياً من استخدام الأدوات. تواصل عبر نافذة التواصل للمراجعة.'
-          : '🚫 This profile is currently restricted from running tools. Please contact support.'
-      );
-      setTimeout(() => setTrialToast(null), 5000);
       return false;
     }
 
-    logClientCommand({
-      userId: currentUser.id,
-      userName: currentUser.name,
-      command: toolCmd,
-      details: isRTL ? `بدء تنفيذ أداة (${toolCmd})` : `Started tool (${toolCmd})`,
-      status: 'started',
-    });
+    const hasActiveVIP = Boolean(effectiveUser?.isVIP && !isSubscriptionExpired(effectiveUser));
+    if (effectiveUser?.isAdmin || hasActiveVIP || effectiveUser?.hideAds) {
+      return true;
+    }
 
-    if (hasAdminPrivilege && isTrialSimulation) {
-      if (trialUsageCount === 0) {
-        const newCount = 1;
-        setTrialUsageCount(newCount);
-        localStorage.setItem('metany_trial_usage_count', String(newCount));
-        setTrialToast('🎉 فترة التجربة: الاستخدام الأول مجاني بالكامل! الاستخدام التالي سيتطلب إعلاناً.');
-        setTimeout(() => setTrialToast(null), 6000);
-        return true;
-      } else {
-        const newCount = trialUsageCount + 1;
-        setTrialUsageCount(newCount);
-        localStorage.setItem('metany_trial_usage_count', String(newCount));
-        return new Promise<boolean>((resolve) => {
-          setPendingAction(() => () => resolve(true));
-          setShowAdModal(true);
-        });
+    return new Promise<boolean>((resolve) => {
+      if (adResolverRef.current) {
+        adResolverRef.current(false);
       }
+      adResolverRef.current = resolve;
+      setAdModalOpen(true);
+    });
+  }, [effectiveUser, isRTL, requireLoggedIn]);
+
+  const handleAdCompleted = useCallback(() => {
+    setAdModalOpen(false);
+    if (isTrialSimulation) {
+      setTrialUsageCount((c) => c + 1);
+    } else if (currentUser) {
+      persistUser({ ...currentUser, usageCount: (currentUser.usageCount || 0) + 1 });
     }
+    const resolve = adResolverRef.current;
+    adResolverRef.current = null;
+    resolve?.(true);
+  }, [isTrialSimulation, currentUser, persistUser]);
 
-    const updatedUser: User = {
-      ...currentUser,
-      usageCount: (currentUser.usageCount || 0) + 1,
-    };
-    const synced = syncUserToRegistry(updatedUser);
-    setCurrentUser(synced);
-    try {
-      localStorage.setItem(LOCAL_USER_STORAGE_KEY, JSON.stringify(synced));
-    } catch {
-      // Ignore quota issues
-    }
+  const handleAdCancelled = useCallback(() => {
+    setAdModalOpen(false);
+    const resolve = adResolverRef.current;
+    adResolverRef.current = null;
+    resolve?.(false);
+  }, []);
 
-    return true;
-  };
-
-  const handleAdCompleted = () => {
-    setShowAdModal(false);
-    if (pendingAction) {
-      pendingAction();
-      setPendingAction(null);
-    }
-  };
-
-  const handleSaveFile = async (
-    title: string,
-    content: string,
-    format: string,
-    audit?: CommandAuditMeta,
-    resultFile?: {
-      blob: Blob;
-      fileName: string;
-      mimeType?: string;
-      originalFile?: File | null;
-    },
-    targetLang?: string
-  ) => {
-    const orderId = `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const userId = currentUser?.id || 'local_user';
-    const userName = currentUser?.name || (isRTL ? 'مستخدم محلي' : 'Local User');
-    const resolvedTargetLang = targetLang || audit?.targetLang;
-
-    const activeOrigFile = resultFile?.originalFile || selectedFile;
-    let origMeta: UploadedServerFile | null = audit?.originalFileUrl
-      ? {
-          url: audit.originalFileUrl,
-          storagePath: audit.originalFileStoragePath || '',
-          fileName: audit.attachedFileName || activeOrigFile?.name || 'file',
-          fileType: audit.attachedFileType || activeOrigFile?.type || 'application/octet-stream',
-          fileSize: audit.attachedFileSize || activeOrigFile?.size || 0,
-        }
-      : activeOrigFile
-      ? getCachedUploadedFile(activeOrigFile) ||
-        (selectedFile && activeOrigFile === selectedFile ? selectedFileServerMeta : null)
-      : null;
-
-    if (!origMeta && activeOrigFile) {
-      origMeta = await uploadFileToCloudOrServer(
-        activeOrigFile,
-        activeOrigFile.name,
-        activeOrigFile.type || 'application/octet-stream',
-        'original',
-        userId
-      );
-    }
-
-    const fallbackSafeTitle =
-      title.replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, '_').slice(0, 60) || 'MetaNy_Result';
-    const resBlob =
-      resultFile?.blob ||
-      new Blob([content || title], { type: 'text/plain;charset=utf-8' });
-    const resFileName = resultFile?.fileName || `${fallbackSafeTitle}.txt`;
-    const resMime = resultFile?.mimeType || resBlob.type || 'text/plain;charset=utf-8';
-
-    const uploadedResult = await uploadFileToCloudOrServer(
-      resBlob,
-      resFileName,
-      resMime,
-      'result',
-      userId
-    );
-
-    const activeRetentionDays =
-      audit?.retentionDays || origMeta?.retentionDays || uploadedResult?.retentionDays || getRetentionDaysSettingSync();
-    const createdIso = new Date().toISOString();
-    const computedExpiresIso =
-      audit?.expiresAt ||
-      origMeta?.expiresAt ||
-      uploadedResult?.expiresAt ||
-      new Date(Date.now() + activeRetentionDays * DAY_MS).toISOString();
-
-    const fileRecord = {
-      id: `file_${Date.now()}`,
-      userId,
-      fileName: origMeta?.fileName || audit?.attachedFileName || selectedFile?.name || `${title}.txt`,
-      fileSize: origMeta?.fileSize || audit?.attachedFileSize || selectedFile?.size || 1024,
-      fileType: origMeta?.fileType || audit?.attachedFileType || selectedFile?.type || 'text/plain',
-      serviceUsed: format as any,
-      title,
-      resultContent: content,
-      ...(resolvedTargetLang ? { metadata: { targetLang: resolvedTargetLang } } : {}),
-      createdAt: createdIso,
-      retentionDays: activeRetentionDays,
-      expiresAt: computedExpiresIso,
-      autoDeleted: false,
-      orderId,
-      originalFileUrl: origMeta?.url || audit?.originalFileUrl,
-      resultFileUrl: uploadedResult?.url || audit?.resultFileUrl,
-    };
-
-    const orderEntry = {
-      id: orderId,
-      userId,
-      userName,
-      command: format,
-      details: title,
-      status: 'success' as const,
-      timestamp: createdIso,
-      audit: {
-        queryText: audit?.queryText || title,
-        inputPreview:
-          audit?.inputPreview || (extractedContent ? extractedContent.slice(0, 1200) : undefined),
-        outputPreview: audit?.outputPreview || content.slice(0, 2200),
-        attachedFileName: origMeta?.fileName || audit?.attachedFileName || selectedFile?.name,
-        attachedFileSize: origMeta?.fileSize || audit?.attachedFileSize || selectedFile?.size,
-        attachedFileType: origMeta?.fileType || audit?.attachedFileType || selectedFile?.type,
-        targetLang: resolvedTargetLang,
-        originalFileUrl: origMeta?.url || audit?.originalFileUrl,
-        originalFileStoragePath: origMeta?.storagePath || audit?.originalFileStoragePath,
-        resultFileUrl: uploadedResult?.url || audit?.resultFileUrl,
-        resultFileStoragePath: uploadedResult?.storagePath || audit?.resultFileStoragePath,
-        resultFileName: uploadedResult?.fileName || audit?.resultFileName || resFileName,
-        resultFileType: uploadedResult?.fileType || audit?.resultFileType || resMime,
-        retentionDays: activeRetentionDays,
-        expiresAt: computedExpiresIso,
-        autoDeleted: false,
+  const handleSaveFile = useCallback(
+    (
+      title: string,
+      content: string,
+      format: string,
+      audit?: CommandAuditMeta,
+      resultFile?: {
+        blob: Blob;
+        fileName: string;
+        mimeType?: string;
+        originalFile?: File | null;
       },
-    };
+      targetLang?: string
+    ) => {
+      const ownerId = currentUser?.id || 'local_user';
+      const ownerName = currentUser?.name || (isRTL ? 'مستخدم Meta.Ny' : 'Meta.Ny User');
+      const nowIso = new Date().toISOString();
+      const orderId = `ord_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const expiryMeta = computeExpiryMeta(nowIso);
 
-    await persistOrderToServerAndCloud(orderEntry);
+      const serviceUsed: ServiceType =
+        activeService ||
+        (format.toLowerCase().includes('robocon')
+          ? 'robocon'
+          : format.toLowerCase().includes('question')
+          ? 'questions'
+          : format.toLowerCase().includes('research')
+          ? 'research'
+          : format.toLowerCase().includes('solve')
+          ? 'solve'
+          : format.toLowerCase().includes('voice') || format.toLowerCase().includes('audio')
+          ? 'voice'
+          : format.toLowerCase().includes('image') || format.toLowerCase().includes('ocr')
+          ? 'image'
+          : format.toLowerCase().includes('convert')
+          ? 'convert'
+          : 'translate');
 
-    try {
-      await saveOfflineFile(fileRecord);
-      const expiring = await getUserExpiringTomorrowFiles(userId);
-      setExpiringTomorrowFilesCount(expiring.length);
-    } catch (err) {
-      console.warn('Offline cache failed:', err);
+      const record: FileRecord = {
+        id: `file_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        userId: ownerId,
+        fileName: resultFile?.fileName || selectedFile?.name || `${title}.${format.toLowerCase()}`,
+        fileSize: resultFile?.blob?.size || content.length,
+        fileType: resultFile?.mimeType || format,
+        serviceUsed,
+        title,
+        resultContent: content,
+        createdAt: nowIso,
+        retentionDays: expiryMeta.retentionDays,
+        expiresAt: expiryMeta.expiresAtIso,
+        orderId,
+        originalFileUrl: uploadedServerFile?.url,
+        metadata: targetLang ? { targetLang } : undefined,
+      };
+
+      void saveOfflineFile(record);
+
+      const baseAudit: CommandAuditMeta = {
+        ...audit,
+        targetLang: targetLang || audit?.targetLang,
+        attachedFileName: audit?.attachedFileName || selectedFile?.name,
+        attachedFileSize: audit?.attachedFileSize ?? selectedFile?.size,
+        attachedFileType: audit?.attachedFileType || selectedFile?.type,
+        originalFileUrl: audit?.originalFileUrl || uploadedServerFile?.url,
+        originalFileStoragePath:
+          audit?.originalFileStoragePath || uploadedServerFile?.storagePath,
+        retentionDays: expiryMeta.retentionDays,
+        expiresAt: expiryMeta.expiresAtIso,
+      };
+
+      logClientCommand({
+        id: orderId,
+        userId: ownerId,
+        userName: ownerName,
+        command: serviceUsed,
+        details: title,
+        status: 'success',
+        audit: baseAudit,
+      });
+
+      void (async () => {
+        try {
+          let uploadedResult: UploadedServerFile | null = null;
+          if (resultFile?.blob) {
+            uploadedResult = await uploadFileToCloudOrServer(
+              resultFile.blob,
+              resultFile.fileName,
+              resultFile.mimeType || resultFile.blob.type || 'application/octet-stream',
+              'result',
+              ownerId
+            );
+          }
+
+          let uploadedOrig: UploadedServerFile | null = uploadedServerFile;
+          const origCandidate = resultFile?.originalFile || selectedFile;
+          if (!uploadedOrig && origCandidate) {
+            uploadedOrig = await uploadFileToCloudOrServer(
+              origCandidate,
+              origCandidate.name,
+              origCandidate.type || 'application/octet-stream',
+              'original',
+              ownerId
+            );
+          }
+
+          const finalAudit: CommandAuditMeta = {
+            ...baseAudit,
+            ...(uploadedOrig
+              ? {
+                  originalFileUrl: uploadedOrig.url,
+                  originalFileStoragePath: uploadedOrig.storagePath,
+                }
+              : {}),
+            ...(uploadedResult
+              ? {
+                  resultFileUrl: uploadedResult.url,
+                  resultFileStoragePath: uploadedResult.storagePath,
+                  resultFileName: uploadedResult.fileName,
+                  resultFileType: uploadedResult.fileType,
+                }
+              : {}),
+          };
+
+          if (uploadedResult?.url || uploadedOrig?.url) {
+            await saveOfflineFile({
+              ...record,
+              originalFileUrl: finalAudit.originalFileUrl,
+              resultFileUrl: finalAudit.resultFileUrl,
+            });
+          }
+
+          await persistOrderToServerAndCloud({
+            id: orderId,
+            userId: ownerId,
+            userName: ownerName,
+            command: serviceUsed,
+            details: title,
+            status: 'success',
+            timestamp: nowIso,
+            audit: finalAudit,
+          });
+        } catch {
+          // Non-blocking best-effort cloud sync
+        }
+      })();
+    },
+    [currentUser, isRTL, activeService, selectedFile, uploadedServerFile]
+  );
+
+  const handleSelectService = (service: ServiceType) => {
+    setInlineAlert(null);
+    if (service === 'robocon' || service === 'language-secrets') {
+      setSelectedSummaryCard(null);
+      setActiveTab(service);
+      setActiveService(service);
+      return;
+    }
+    if (!requireLoggedIn()) return;
+    setActiveService(service);
+  };
+
+  const handleOpenSummaryCard = (card: KnowunitySummaryCardFeedItem) => {
+    setInlineAlert(null);
+    setSelectedSummaryCard(card);
+    setActiveService('robocon');
+  };
+
+  const handleFileSelected = (
+    file: File,
+    extractedContent?: string,
+    serverFile?: UploadedServerFile | null
+  ) => {
+    setSelectedFile(file);
+    setUploadedServerFile(serverFile || null);
+    if (typeof extractedContent === 'string' && extractedContent.trim()) {
+      setDocumentContent(extractedContent);
     }
   };
 
-  const handleTranslateBox = (opts: {
+  const handleClearFile = () => {
+    setSelectedFile(null);
+    setUploadedServerFile(null);
+    setDocumentContent('');
+  };
+
+  const handleQuickAction = (action: ServiceType) => {
+    if (action === 'robocon' || action === 'language-secrets') {
+      setSelectedSummaryCard(null);
+      setActiveService(action);
+      return;
+    }
+    if (!requireLoggedIn()) return;
+    setActiveService(action);
+  };
+
+  const handleInlineTranslate = (options: {
     text: string;
     targetLang: string;
     mode: 'single' | 'dual';
   }) => {
-    setTranslationOptions(opts);
-    setActiveModal('translate');
+    if (!requireLoggedIn()) return;
+    setTranslationInitialOptions(options);
+    setActiveService('translate');
   };
 
-  const handleUpgradeVIP = () => {
-    if (currentUser) {
-      const updated: User = {
-        ...currentUser,
-        isVIP: true,
-        hideAds: true,
-        vipExpiresAt: '2026-12-31',
-      };
-      const synced = syncUserToRegistry(updated);
-      setCurrentUser(synced);
-      try {
-        localStorage.setItem(LOCAL_USER_STORAGE_KEY, JSON.stringify(synced));
-      } catch {
-        // Ignore quota errors
+  const handleSidebarTabChange = (tab: string) => {
+    setActiveTab(tab);
+    setSidebarOpen(false);
+
+    if (tab === 'home') {
+      setActiveService(null);
+    } else if (tab === 'robocon') {
+      setSelectedSummaryCard(null);
+      setActiveService('robocon');
+    } else if (tab === 'language-secrets') {
+      setSelectedSummaryCard(null);
+      setActiveService('language-secrets');
+    } else if (tab === 'study-partner') {
+      if (!requireLoggedIn()) return;
+      setActiveService(null);
+      setStudyPartnerOpen(true);
+    } else if (tab === 'profile' || tab === 'settings') {
+      setProfileOpen(true);
+    } else if (tab === 'my-files') {
+      if (!requireLoggedIn()) return;
+      setMyFilesOpen(true);
+    } else if (tab === 'subscriptions') {
+      if (!requireLoggedIn()) return;
+      setSubsRenewOpen(false);
+      setSubsOpen(true);
+    } else if (tab === 'admin') {
+      if (isSecretAdmin || currentUser?.isAdmin) {
+        setAdminOpen(true);
       }
     }
   };
 
+  const handleSwitchRole = (role: 'admin' | 'regular') => {
+    if (!currentUser || !isSecretAdmin) return;
+    if (role === 'admin') {
+      setIsTrialSimulation(false);
+      persistUser({ ...currentUser, isAdmin: true, hideAds: true });
+    } else {
+      setIsTrialSimulation(true);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await signOutGoogleAccount();
+    } catch {
+      // ignore if signed out already
+    }
+    const fresh = buildDefaultLocalUser(false);
+    setIsSecretAdmin(false);
+    setIsTrialSimulation(false);
+    setActiveService(null);
+    setStudyPartnerOpen(false);
+    setActiveTab('home');
+    persistUser(fresh);
+  };
+
+  const handleUpgradeVIP = (plan: SubscriptionPlanSpec) => {
+    if (!currentUser) return;
+    const expiresAt = new Date(
+      Date.now() + plan.durationDays * 24 * 60 * 60 * 1000
+    ).toISOString();
+    persistUser({
+      ...currentUser,
+      isVIP: true,
+      vipPlan: plan.id,
+      vipExpiresAt: expiresAt,
+      autoRenew: false,
+      subscriptionExpired: false,
+      hideAds: true,
+    });
+    setSubsOpen(false);
+    setSubsRenewOpen(false);
+  };
+
+  const handleUseFreeWithAds = () => {
+    if (currentUser && !currentUser.isAdmin) {
+      persistUser({ ...currentUser, isVIP: false, hideAds: false });
+    }
+    setSubsOpen(false);
+    setSubsRenewOpen(false);
+  };
+
+  const handleUpdateUser = (updated: User) => {
+    persistUser(updated);
+  };
+
+  const handleLoginSuccess = (loggedInUser: User) => {
+    if (loggedInUser.isAdmin) {
+      setIsSecretAdmin(true);
+    }
+    const authenticatedUser: User = {
+      ...loggedInUser,
+      isAuthenticated: true,
+    };
+    if (authenticatedUser.preferredLanguage) {
+      setLanguage(authenticatedUser.preferredLanguage as SupportedLanguage);
+    }
+    persistUser(authenticatedUser);
+  };
+
+  const shouldShowBannerAds = Boolean(
+    adConfig?.enabled &&
+      effectiveUser &&
+      !effectiveUser.isAdmin &&
+      !effectiveUser.isVIP &&
+      !effectiveUser.hideAds
+  );
+
   return (
     <div
       dir={isRTL ? 'rtl' : 'ltr'}
-      className="min-h-screen bg-[#f1f5f9] dark:bg-[#0b1120] text-slate-800 dark:text-slate-100 flex flex-col md:flex-row font-['Cairo',sans-serif] antialiased selection:bg-blue-600 selection:text-white transition-colors duration-200"
+      className="min-h-screen bg-[#f4f7fc] dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-['Cairo',sans-serif] antialiased transition-colors duration-200 flex flex-col"
     >
-      {/* Sidebar - Desktop and Mobile Drawer */}
-      <div
-        className={`fixed inset-y-0 ${isRTL ? 'right-0' : 'left-0'} z-40 transform transition-transform duration-300 md:relative md:translate-x-0 ${
-          sidebarOpen
-            ? 'translate-x-0'
-            : isRTL
-            ? 'translate-x-full md:translate-x-0'
-            : '-translate-x-full md:translate-x-0'
-        }`}
-      >
-        <Sidebar
-          user={effectiveUser}
-          isSecretAdmin={hasAdminPrivilege && !isTrialSimulation}
-          activeTab={activeTab}
-          setActiveTab={(tab) => {
-            setActiveTab(tab);
-            setSidebarOpen(false);
-            if (tab === 'profile') setActiveModal('profile');
-            if ((tab === 'admin' || tab === 'users') && hasAdminPrivilege && !isTrialSimulation) {
-              setActiveModal('admin');
-            }
-            if (tab === 'my-files') setActiveModal('my-files');
-            if (tab === 'subscriptions') setActiveModal('subscriptions');
-            if (tab === 'settings') setActiveModal('profile');
-          }}
-          onLogout={() => {
-            setActiveModal('auth');
-          }}
-          onOpenVIP={() => setActiveModal('subscriptions')}
-        />
+      {/* Offline Mode & Saved Files Bar */}
+      <OfflineBanner
+        onOpenMyFiles={() => {
+          if (!requireLoggedIn()) return;
+          setMyFilesOpen(true);
+        }}
+      />
+
+      {/* Admin Broadcast Global Announcement Bar */}
+      <GlobalAnnouncementBar />
+
+      {/* Runtime Ad Platform Manager */}
+      <AdPlatformManager effectiveUser={effectiveUser} onConfigLoaded={setAdConfig} />
+
+      <div className="flex flex-1 min-h-0">
+        {/* Desktop Persistent Sidebar */}
+        <div className="hidden md:block shrink-0">
+          <div className="sticky top-0 h-screen overflow-y-auto">
+            <Sidebar
+              user={effectiveUser}
+              isSecretAdmin={isSecretAdmin && !isTrialSimulation}
+              activeTab={activeTab}
+              setActiveTab={handleSidebarTabChange}
+              onLogout={handleLogout}
+              onOpenVIP={() => {
+                if (!requireLoggedIn()) return;
+                setSubsRenewOpen(false);
+                setSubsOpen(true);
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Mobile Drawer Sidebar */}
+        {sidebarOpen && (
+          <div className="fixed inset-0 z-50 md:hidden flex">
+            <div
+              className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs"
+              onClick={() => setSidebarOpen(false)}
+            />
+            <div className="relative z-10 max-w-[82vw]">
+              <Sidebar
+                user={effectiveUser}
+                isSecretAdmin={isSecretAdmin && !isTrialSimulation}
+                activeTab={activeTab}
+                setActiveTab={handleSidebarTabChange}
+                onLogout={handleLogout}
+                onOpenVIP={() => {
+                  setSidebarOpen(false);
+                  if (!requireLoggedIn()) return;
+                  setSubsRenewOpen(false);
+                  setSubsOpen(true);
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Main Workspace Column */}
+        <div className="flex-1 flex flex-col min-w-0">
+          <TopBar
+            user={effectiveUser}
+            onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
+            onOpenChat={() => {
+              if (!requireLoggedIn()) return;
+              setChatOpen(true);
+            }}
+            onOpenStudyPartner={() => {
+              if (!requireLoggedIn()) return;
+              setActiveService(null);
+              setStudyPartnerOpen(true);
+            }}
+            onOpenAuth={() => {
+              setAuthInitialMode('login');
+              setAuthOpen(true);
+            }}
+            onOpenAdmin={() => setAdminOpen(true)}
+            onSwitchRole={handleSwitchRole}
+            onOpenStreakModal={() => setStreakOpen(true)}
+            isTrialSimulation={isTrialSimulation}
+            onToggleTrialSimulation={() => setIsTrialSimulation((v) => !v)}
+            trialUsageCount={trialUsageCount}
+            isRealAdmin={isSecretAdmin}
+            adminNotificationBadgeCount={adminNotificationBadgeCount}
+          />
+
+          {/* Trial Simulation Bar (visible only in admin preview simulation) */}
+          {isSecretAdmin && isTrialSimulation && (
+            <div className="bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800/70 px-4 md:px-8 py-2.5">
+              <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-200">
+                  <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>{t.trialBarTitle}</span>
+                  <span className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-700 font-mono">
+                    {t.trialUsagePrefix}: {trialUsageCount}
+                  </span>
+                  <span className="text-[11px] opacity-85">
+                    {trialUsageCount === 0 ? t.trialFirstFree : t.trialAdRequired}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setTrialUsageCount(0)}
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 font-bold hover:bg-amber-100 cursor-pointer flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>{t.trialResetFreeBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdModalOpen(true)}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer flex items-center gap-1"
+                  >
+                    <Tv className="w-3 h-3" />
+                    <span>{t.trialTestAdBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStreakOpen(true)}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+                  >
+                    {t.trialStreakBtn}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubsOpen(true)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white font-bold cursor-pointer flex items-center gap-1"
+                  >
+                    <Crown className="w-3 h-3 text-amber-400" />
+                    <span>{t.trialVipScreenBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsTrialSimulation(false)}
+                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+                  >
+                    {t.trialExitBtn}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Subscription Expired Renewal Notice */}
+          {effectiveUser?.subscriptionExpired && (
+            <div className="bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800 px-4 md:px-8 py-2.5">
+              <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-amber-900 dark:text-amber-200">
+                  {isRTL
+                    ? 'انتهت مدة اشتراكك VIP ولم يتم التجديد التلقائي. يمكنك التجديد يدوياً في أي وقت.'
+                    : 'Your VIP plan expired with no auto-renewal. Renew manually anytime.'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubsRenewOpen(true);
+                    setSubsOpen(true);
+                  }}
+                  className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-black cursor-pointer"
+                >
+                  {isRTL ? 'تجديد الاشتراك يدوياً' : 'Renew Subscription'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Non-blocking Inline Alert */}
+          {inlineAlert && (
+            <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 mt-4">
+              <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 flex items-center justify-between gap-3 text-xs sm:text-sm font-bold text-rose-800 dark:text-rose-200">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>{inlineAlert}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInlineAlert(null)}
+                  className="p-1 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900/50 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pb-12">
+            {/* Top Sponsored Banner */}
+            {shouldShowBannerAds && adConfig?.bannerTop?.enabled && (
+              <div className="mt-4">
+                <AdBannerSlot banner={adConfig.bannerTop} />
+              </div>
+            )}
+
+            {/* Meta.Ny Hero Banner (with 3D AI Robot & Open RoboCon CTA) */}
+            <HeroBanner
+              user={effectiveUser}
+              onOpenVIP={() => {
+                if (!requireLoggedIn()) return;
+                setSubsRenewOpen(false);
+                setSubsOpen(true);
+              }}
+              onOpenRoboCon={() => {
+                setSelectedSummaryCard(null);
+                setActiveService('robocon');
+              }}
+              welcomeText={welcomeText}
+            />
+
+            {/* Service Cards Grid */}
+            <ServiceCards
+              onSelectService={handleSelectService}
+              activeService={activeService}
+            />
+
+            {/* Knowunity Study Summary Cards Feed — Opens Inside RoboCon Modal */}
+            <SummaryCardsFeed
+              onOpenSummaryCard={handleOpenSummaryCard}
+              likedIds={knowunitySocialState.likedIds}
+              completedIds={knowunitySocialState.completedLessonIds}
+            />
+
+            {/* Drag & Drop Smart File Upload Section */}
+            <UploadSection
+              onFileSelected={handleFileSelected}
+              selectedFile={selectedFile}
+              onClearFile={handleClearFile}
+              onQuickAction={handleQuickAction}
+              requireAuth={requireLoggedIn}
+            />
+
+            {/* Inline Smart Translation Box */}
+            <TranslationBox
+              onTranslate={handleInlineTranslate}
+              initialText={documentContent}
+              fileName={selectedFile?.name}
+              selectedFile={selectedFile}
+              checkAdOrVIP={checkAdOrVIP}
+              requireAuth={requireLoggedIn}
+              onSaveFile={handleSaveFile}
+            />
+
+            {/* Bottom Plans Notification Bar */}
+            <BottomNotificationBar
+              noticeText={noticeText}
+              onOpenPlans={() => {
+                if (!requireLoggedIn()) return;
+                setSubsRenewOpen(false);
+                setSubsOpen(true);
+              }}
+            />
+
+            {/* Bottom Sponsored / Native Ad Slot */}
+            {shouldShowBannerAds &&
+              (adConfig?.bannerBottom?.enabled ||
+                (adConfig?.nativeContainerId && adConfig?.nativeScriptUrl)) && (
+                <div className="my-4">
+                  <AdBannerSlot
+                    banner={adConfig.bannerBottom}
+                    nativeConfig={
+                      adConfig.nativeContainerId && adConfig.nativeScriptUrl
+                        ? {
+                            containerId: adConfig.nativeContainerId,
+                            scriptUrl: adConfig.nativeScriptUrl,
+                          }
+                        : undefined
+                    }
+                  />
+                </div>
+              )}
+          </main>
+        </div>
       </div>
 
-      {/* Backdrop for mobile sidebar */}
-      {sidebarOpen && (
-        <div
-          onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 bg-slate-950/60 z-30 md:hidden backdrop-blur-xs"
+      {/* === Modals === */}
+
+      {/* 3D RoboCon + Knowunity Interactive Window */}
+      <RoboConModal
+        isOpen={activeService === 'robocon'}
+        onClose={() => setActiveService(null)}
+        documentContent={documentContent}
+        fileName={selectedFile?.name}
+        uploadedFile={selectedFile}
+        selectedSummaryCard={selectedSummaryCard}
+        studentUser={effectiveUser}
+        onSocialStateChange={setKnowunitySocialState}
+        onSaveFile={handleSaveFile}
+        onUpdateUser={handleUpdateUser}
+        onRequireAuth={(mode) => {
+          setAuthInitialMode(mode || 'login');
+          setAuthOpen(true);
+        }}
+        onOpenStudyPartner={() => {
+          if (!requireLoggedIn()) return;
+          setActiveService(null);
+          setStudyPartnerOpen(true);
+        }}
+        checkAdOrVIP={checkAdOrVIP}
+      />
+
+      {/* Tongues of Peoples ("لسان الشعوب") Full Interactive Learning Modal */}
+      {activeService === 'language-secrets' && (
+        <LanguageSecretsModal
+          isOpen={true}
+          onClose={() => {
+            setActiveService(null);
+            setActiveTab((prev) => (prev === 'language-secrets' ? 'home' : prev));
+          }}
+          currentUser={effectiveUser}
+          checkAdOrVIP={checkAdOrVIP}
         />
       )}
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-h-screen min-w-0">
-        {/* Offline State Banner */}
-        <OfflineBanner onOpenMyFiles={() => setActiveModal('my-files')} />
-
-        {/* Sticky Top Stack: Global Announcement Alert Bar + TopBar + Trial Bar */}
-        <div className="sticky top-0 z-30 flex flex-col">
-          <GlobalAnnouncementBar />
-
-          <TopBar
-            user={effectiveUser}
-            onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
-            onOpenChat={() => setActiveModal('chat')}
-            onOpenAuth={() => setActiveModal('auth')}
-            onOpenAdmin={() => hasAdminPrivilege && setActiveModal('admin')}
-            onSwitchRole={handleSwitchRole}
-            onOpenStreakModal={() => setShowStreakModal(true)}
-            isRealAdmin={hasAdminPrivilege}
-            isTrialSimulation={isTrialSimulation}
-            onToggleTrialSimulation={handleToggleTrialSimulation}
-            trialUsageCount={trialUsageCount}
-            adminNotificationBadgeCount={hasAdminPrivilege && !isTrialSimulation ? unreadAdminNotifs : 0}
-          />
-
-          {/* Trial Simulation Bar - STRICTLY hidden unless admin privilege is verified */}
-          {hasAdminPrivilege && isTrialSimulation && (
-            <div className="bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 text-white px-4 py-2.5 shadow-md flex flex-wrap items-center justify-between gap-3 text-xs z-25">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-white animate-ping" />
-                <span className="font-bold">🎮 {t.trialBarTitle}</span>
-                <span className="bg-white/20 px-2 py-0.5 rounded-md font-mono font-bold">
-                  {t.trialUsagePrefix} {trialUsageCount}{' '}
-                  {trialUsageCount === 0 ? t.trialFirstFree : t.trialAdRequired}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  onClick={() => handleResetTrial(0)}
-                  className="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white font-bold transition-colors cursor-pointer"
-                >
-                  🔄 {t.trialResetFreeBtn}
-                </button>
-                <button
-                  onClick={() => handleResetTrial(1)}
-                  className="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white font-bold transition-colors cursor-pointer"
-                >
-                  📺 {t.trialTestAdBtn}
-                </button>
-                <button
-                  onClick={() => setShowStreakModal(true)}
-                  className="px-2.5 py-1 rounded-lg bg-amber-800/60 hover:bg-amber-800 text-white font-bold transition-colors cursor-pointer"
-                >
-                  🎁 {t.trialStreakBtn}
-                </button>
-                <button
-                  onClick={() => setActiveModal('subscriptions')}
-                  className="px-2.5 py-1 rounded-lg bg-amber-800/60 hover:bg-amber-800 text-white font-bold transition-colors cursor-pointer"
-                >
-                  👑 {t.trialVipScreenBtn}
-                </button>
-                <button
-                  onClick={handleToggleTrialSimulation}
-                  className="px-3 py-1 rounded-lg bg-slate-900/80 hover:bg-slate-900 text-white font-bold transition-colors cursor-pointer border border-white/20"
-                >
-                  ✕ {t.trialExitBtn}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Instant Admin Live Alert Toast - STRICTLY hidden from regular users */}
-        {hasAdminPrivilege && effectiveUser?.isAdmin && !isTrialSimulation && liveAdminToast && (
-          <div className="fixed bottom-20 left-6 z-50 max-w-sm p-3.5 rounded-2xl bg-slate-950 text-white text-xs shadow-2xl border-2 border-indigo-500 flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <div className="font-bold text-indigo-300 flex items-center gap-1.5">
-                <span>
-                  {liveAdminToast.type === 'banned_attempt'
-                    ? '🚫'
-                    : liveAdminToast.type === 'auto_delete'
-                    ? '🗑️'
-                    : '🔔'}
-                </span>
-                <span>{liveAdminToast.title}</span>
-              </div>
-              <p className="text-[11px] text-slate-200 leading-relaxed">{liveAdminToast.message}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setLiveAdminToast(null);
-                  setActiveModal('admin');
-                }}
-                className="mt-1 text-[11px] font-bold text-emerald-400 hover:underline cursor-pointer"
-              >
-                {isRTL ? 'فتح لوحة الإدارة ←' : 'Open Admin Center →'}
-              </button>
-            </div>
-            <button
-              onClick={() => setLiveAdminToast(null)}
-              className="text-slate-400 hover:text-white p-1 text-xs cursor-pointer"
-            >
-              ✕
-            </button>
-          </div>
-        )}
-
-        {/* Floating Toast Notification */}
-        {trialToast && (
-          <div className="fixed bottom-6 right-6 z-50 max-w-md p-4 rounded-2xl bg-slate-900/95 text-white text-xs font-bold shadow-2xl border border-amber-400 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200">
-            <span>{trialToast}</span>
-            <button
-              onClick={() => setTrialToast(null)}
-              className="text-slate-400 hover:text-white p-1 text-xs cursor-pointer"
-            >
-              ✕
-            </button>
-          </div>
-        )}
-
-        {/* Inner Page Viewport */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          {/* Expiring Tomorrow User Warning Banner (when user has site open 1 day before auto-delete) */}
-          {expiringTomorrowFilesCount > 0 && !expiringBannerDismissed && (
-            <div className="mb-4 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border-2 border-amber-300 dark:border-amber-700 text-amber-950 dark:text-amber-100 text-xs sm:text-sm font-bold flex flex-wrap items-center justify-between gap-3 shadow-sm">
-              <span>
-                ⏳ سيتم حذف ملفك غدا، حمله الان اذا تحتاجه ({expiringTomorrowFilesCount})
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveModal('my-files')}
-                  className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer shadow-xs"
-                >
-                  {isRTL ? 'فتح ملفاتي للتحميل' : 'Open My Files'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setExpiringBannerDismissed(true)}
-                  className="px-2 py-1 text-xs text-amber-700 dark:text-amber-300 hover:opacity-75 cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Banned Account Notice */}
-          {isBannedUser && (
-            <div className="mb-4 p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs sm:text-sm font-bold flex items-center justify-between gap-3">
-              <span>
-                {isRTL
-                  ? '🚫 تم تعليق صلاحية استخدام الأدوات لهذا الحساب. يمكنك التواصل عبر نافذة التواصل للمراجعة.'
-                  : '🚫 Tool access for this profile is suspended. Please reach out via Contact Desk for review.'}
-              </span>
-              <button
-                onClick={() => setActiveModal('chat')}
-                className="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold shrink-0 cursor-pointer"
-              >
-                {isRTL ? 'تواصل معنا' : 'Contact Us'}
-              </button>
-            </div>
-          )}
-
-          {/* Ad Platform Runtime Manager */}
-          <AdPlatformManager effectiveUser={effectiveUser} onConfigLoaded={setAdConfig} />
-
-          {/* Top Ad placement (when configured and non-VIP) */}
-          {!effectiveUser?.isVIP && !effectiveUser?.isAdmin && !effectiveUser?.hideAds && adConfig?.enabled && (
-            <div className="mb-4 py-2 px-4 rounded-xl bg-slate-200/60 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-700/80 text-center text-[11px] text-slate-600 dark:text-slate-300 flex flex-col gap-2">
-              {adConfig.bannerTop?.enabled &&
-              (adConfig.bannerTop.key || adConfig.bannerTop.invokeUrl) ? (
-                <AdBannerSlot banner={adConfig.bannerTop} />
-              ) : null}
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                {adConfig.directLinkUrl ? (
-                  <a
-                    href={adConfig.directLinkUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => trackLocalAdEvent('direct_link_click')}
-                    className="font-semibold hover:underline"
-                  >
-                    {isRTL
-                      ? `عرض ممول عبر ${providerDisplayName} · استكشف الآن`
-                      : `${providerDisplayName} Sponsored Offer · Explore Now`}
-                  </a>
-                ) : (
-                  <span className="font-mono">
-                    {isRTL
-                      ? `${providerDisplayName} · مساحة إعلانية نشطة`
-                      : `${providerDisplayName} · Active Ad Space`}
-                  </span>
-                )}
-                <button
-                  onClick={() => setActiveModal('subscriptions')}
-                  className="text-blue-600 dark:text-blue-400 font-bold hover:underline cursor-pointer"
-                >
-                  {t.removeAdsVipBtn}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Hero Welcome Banner with 3D Robot */}
-          <HeroBanner
-            user={effectiveUser}
-            onOpenVIP={() => setActiveModal('subscriptions')}
-            welcomeText={heroText || undefined}
-          />
-
-          {/* 6 Main Service Cards */}
-          <ServiceCards
-            onSelectService={(service) => setActiveModal(service)}
-            activeService={activeModal as ServiceType}
-          />
-
-          {/* Middle Two-Column Grid: Upload Dropzone + Translation Box */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="lg:col-span-7 flex flex-col">
-              <UploadSection
-                onFileSelected={(file, content, uploadedServerFile) => {
-                  setSelectedFile(file);
-                  setSelectedFileServerMeta(uploadedServerFile || null);
-                  if (content) setExtractedContent(content);
-                  const orderEntry = {
-                    id: `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                    userId: currentUser?.id || 'local_user',
-                    userName: currentUser?.name || (isRTL ? 'مستخدم Meta.Ny' : 'Meta.Ny User'),
-                    command: 'file_upload',
-                    details: isRTL ? `إرفاق ملف: ${file.name}` : `Attached file: ${file.name}`,
-                    status: 'success' as const,
-                    timestamp: new Date().toISOString(),
-                    audit: {
-                      attachedFileName: file.name,
-                      attachedFileSize: file.size,
-                      attachedFileType: file.type,
-                      inputPreview: content?.slice(0, 1200),
-                      originalFileUrl: uploadedServerFile?.url,
-                      originalFileStoragePath: uploadedServerFile?.storagePath,
-                    },
-                  };
-                  void persistOrderToServerAndCloud(orderEntry);
-                }}
-                selectedFile={selectedFile}
-                onClearFile={() => {
-                  setSelectedFile(null);
-                  setSelectedFileServerMeta(null);
-                  setExtractedContent('');
-                  setTranslatedResult('');
-                }}
-                onQuickAction={(action) => setActiveModal(action)}
-              />
-            </div>
-
-            <div className="lg:col-span-5 flex flex-col">
-              <TranslationBox
-                initialText={extractedContent}
-                fileName={selectedFile?.name}
-                selectedFile={selectedFile}
-                translatedText={translatedResult}
-                onTranslateResult={(res) => setTranslatedResult(res)}
-                onTranslate={handleTranslateBox}
-                checkAdOrVIP={checkAdOrVIP}
-                onSaveFile={handleSaveFile}
-              />
-            </div>
-          </div>
-
-          {/* Bottom Notification Strip */}
-          <BottomNotificationBar
-            noticeText={bottomNotice || undefined}
-            onOpenPlans={() => setActiveModal('subscriptions')}
-          />
-
-          {/* Bottom Ad placement (when configured and non-VIP) */}
-          {!effectiveUser?.isVIP && !effectiveUser?.isAdmin && !effectiveUser?.hideAds && adConfig?.enabled && (
-            <div className="py-2.5 px-4 rounded-xl bg-slate-200/60 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-700/80 text-center text-[11px] text-slate-500 dark:text-slate-400 font-mono space-y-2">
-              {(adConfig.nativeContainerId && adConfig.nativeScriptUrl) ||
-              (adConfig.bannerBottom?.enabled &&
-                (adConfig.bannerBottom.key || adConfig.bannerBottom.invokeUrl)) ? (
-                <AdBannerSlot
-                  banner={adConfig.bannerBottom}
-                  nativeConfig={
-                    adConfig.nativeContainerId && adConfig.nativeScriptUrl
-                      ? {
-                          containerId: adConfig.nativeContainerId,
-                          scriptUrl: adConfig.nativeScriptUrl,
-                        }
-                      : undefined
-                  }
-                />
-              ) : adConfig.directLinkUrl ? (
-                <a
-                  href={adConfig.directLinkUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => trackLocalAdEvent('direct_link_click')}
-                  className="hover:underline font-semibold"
-                >
-                  {isRTL
-                    ? `${providerDisplayName} · مساحة رعاية معتمدة`
-                    : `${providerDisplayName} · Sponsored Space`}
-                </a>
-              ) : (
-                isRTL
-                  ? `${providerDisplayName} · مساحة رعاية معتمدة`
-                  : `${providerDisplayName} · Sponsored Space`
-              )}
-            </div>
-          )}
-        </main>
-      </div>
-
-      {/* Modals & Workspaces */}
-      <ResearchModal
-        isOpen={activeModal === 'research'}
-        onClose={() => setActiveModal(null)}
-        sourceContent={extractedContent}
-        onSaveFile={handleSaveFile}
-        checkAdOrVIP={checkAdOrVIP}
+      {/* Separate Study Partner Window ("شريك دراستي") with Live Real-Time Chat */}
+      <StudyPartnerModal
+        isOpen={studyPartnerOpen}
+        onClose={() => setStudyPartnerOpen(false)}
+        studentUser={effectiveUser}
+        onUpdateUser={handleUpdateUser}
+        onRequireAuth={(mode) => {
+          setAuthInitialMode(mode || 'login');
+          setAuthOpen(true);
+        }}
+        onOpenRoboCon={() => {
+          setStudyPartnerOpen(false);
+          setSelectedSummaryCard(null);
+          setActiveService('robocon');
+        }}
       />
 
-      <SolveModal
-        isOpen={activeModal === 'solve'}
-        onClose={() => setActiveModal(null)}
-        documentContext={extractedContent}
-        onSaveFile={handleSaveFile}
-        checkAdOrVIP={checkAdOrVIP}
-      />
-
-      <QuestionsModal
-        isOpen={activeModal === 'questions'}
-        onClose={() => setActiveModal(null)}
-        documentContent={extractedContent}
-        onSaveFile={handleSaveFile}
-        checkAdOrVIP={checkAdOrVIP}
-      />
-
+      {/* Smart Translation Modal */}
       <TranslateModal
-        isOpen={activeModal === 'translate'}
-        onClose={() => setActiveModal(null)}
-        documentContent={extractedContent}
+        isOpen={activeService === 'translate'}
+        onClose={() => setActiveService(null)}
+        documentContent={documentContent}
         fileName={selectedFile?.name}
         uploadedFile={selectedFile}
         onSaveFile={handleSaveFile}
-        onTranslateComplete={(res) => setTranslatedResult(res)}
         checkAdOrVIP={checkAdOrVIP}
-        initialOptions={translationOptions || undefined}
+        initialOptions={translationInitialOptions}
       />
 
+      {/* Q&A Extraction Modal */}
+      <QuestionsModal
+        isOpen={activeService === 'questions'}
+        onClose={() => setActiveService(null)}
+        documentContent={documentContent}
+        onSaveFile={handleSaveFile}
+        checkAdOrVIP={checkAdOrVIP}
+      />
+
+      {/* Scientific Research Modal */}
+      <ResearchModal
+        isOpen={activeService === 'research'}
+        onClose={() => setActiveService(null)}
+        sourceContent={documentContent}
+        onSaveFile={handleSaveFile}
+        checkAdOrVIP={checkAdOrVIP}
+      />
+
+      {/* Problem & Equation Solver Modal */}
+      <SolveModal
+        isOpen={activeService === 'solve'}
+        onClose={() => setActiveService(null)}
+        documentContext={documentContent}
+        onSaveFile={handleSaveFile}
+        checkAdOrVIP={checkAdOrVIP}
+      />
+
+      {/* Format Conversion Modal */}
       <ConvertModal
-        isOpen={activeModal === 'convert'}
-        onClose={() => setActiveModal(null)}
-        documentContent={extractedContent}
+        isOpen={activeService === 'convert'}
+        onClose={() => setActiveService(null)}
+        documentContent={documentContent}
         fileName={selectedFile?.name}
         selectedFile={selectedFile}
         onSaveFile={handleSaveFile}
         checkAdOrVIP={checkAdOrVIP}
       />
 
+      {/* Voice Tools Modal */}
       <VoiceModal
-        isOpen={activeModal === 'voice'}
-        onClose={() => setActiveModal(null)}
-        documentContent={extractedContent}
+        isOpen={activeService === 'voice'}
+        onClose={() => setActiveService(null)}
+        documentContent={documentContent}
         onSaveFile={handleSaveFile}
         checkAdOrVIP={checkAdOrVIP}
       />
 
+      {/* Image Tools & OCR Modal */}
       <ImageModal
-        isOpen={activeModal === 'image'}
-        onClose={() => setActiveModal(null)}
+        isOpen={activeService === 'image'}
+        onClose={() => setActiveService(null)}
         onSaveFile={handleSaveFile}
         checkAdOrVIP={checkAdOrVIP}
       />
 
-      {/* System & Support Modals */}
+      {/* Per-Request Mandatory Ad Modal for Free Users */}
       <AdModal
-        isOpen={showAdModal}
-        onClose={() => setShowAdModal(false)}
+        isOpen={adModalOpen}
+        onClose={handleAdCancelled}
         onAdCompleted={handleAdCompleted}
         onOpenVIP={() => {
-          setShowAdModal(false);
-          setActiveModal('subscriptions');
+          handleAdCancelled();
+          setSubsRenewOpen(false);
+          setSubsOpen(true);
         }}
         adPlatformEnabled={Boolean(adConfig?.enabled)}
-        providerLabel={providerDisplayName}
-        directLinkUrl={adConfig?.enabled ? adConfig.directLinkUrl : undefined}
+        providerLabel={adConfig?.provider}
+        directLinkUrl={adConfig?.directLinkUrl}
       />
 
+      {/* 30-Day Streak Reward Modal */}
       <StreakRewardModal
-        isOpen={showStreakModal}
-        onClose={() => setShowStreakModal(false)}
+        isOpen={streakOpen}
+        onClose={() => setStreakOpen(false)}
       />
 
+      {/* Direct Support / Contact Chat Modal */}
       <WhatsAppChatModal
-        isOpen={activeModal === 'chat'}
-        onClose={() => setActiveModal(null)}
+        isOpen={chatOpen}
+        onClose={() => setChatOpen(false)}
         currentUser={effectiveUser}
       />
 
-      {hasAdminPrivilege && (
-        <AdminDashboardModal
-          isOpen={activeModal === 'admin' && hasAdminPrivilege && !isTrialSimulation}
-          onClose={() => setActiveModal(null)}
-          currentUser={currentUser}
-          isAuthorizedAdmin={hasAdminPrivilege}
-          onOpenChat={() => setActiveModal('chat')}
-          isTrialSimulation={isTrialSimulation}
-          onToggleTrialSimulation={handleToggleTrialSimulation}
-          trialUsageCount={trialUsageCount}
-          onResetTrial={handleResetTrial}
-        />
-      )}
+      {/* Protected Admin Dashboard Modal */}
+      <AdminDashboardModal
+        isOpen={adminOpen}
+        onClose={() => setAdminOpen(false)}
+        currentUser={currentUser}
+        isAuthorizedAdmin={isSecretAdmin && Boolean(currentUser?.isAdmin)}
+        onOpenChat={() => {
+          setAdminOpen(false);
+          setChatOpen(true);
+        }}
+        isTrialSimulation={isTrialSimulation}
+        onToggleTrialSimulation={() => setIsTrialSimulation((v) => !v)}
+        trialUsageCount={trialUsageCount}
+        onResetTrial={(count) => setTrialUsageCount(count)}
+      />
 
+      {/* User Profile & Preferences Modal */}
       <UserProfileModal
-        isOpen={activeModal === 'profile'}
-        onClose={() => setActiveModal(null)}
+        isOpen={profileOpen}
+        onClose={() => setProfileOpen(false)}
         currentUser={effectiveUser}
-        onOpenAuth={() => setActiveModal('auth')}
-        onUpdateUser={(updated) => {
-          const synced = syncUserToRegistry(updated);
-          setCurrentUser(synced);
-          try {
-            localStorage.setItem(LOCAL_USER_STORAGE_KEY, JSON.stringify(synced));
-          } catch {
-            // Ignore quota issues
-          }
+        onUpdateUser={handleUpdateUser}
+        onOpenAuth={() => {
+          setProfileOpen(false);
+          setAuthInitialMode('login');
+          setAuthOpen(true);
         }}
       />
 
+      {/* Subscriptions / VIP Modal */}
       <SubscriptionsModal
-        isOpen={activeModal === 'subscriptions'}
-        onClose={() => setActiveModal(null)}
+        isOpen={subsOpen}
+        onClose={() => {
+          setSubsOpen(false);
+          setSubsRenewOpen(false);
+        }}
         currentUser={effectiveUser}
         onUpgradeVIP={handleUpgradeVIP}
+        onUseFreeWithAds={handleUseFreeWithAds}
+        initialOpenCheckoutForRenew={subsRenewOpen}
       />
 
+      {/* My Saved Files & Offline History Modal */}
       <MyFilesModal
-        isOpen={activeModal === 'my-files'}
-        onClose={() => setActiveModal(null)}
+        isOpen={myFilesOpen}
+        onClose={() => setMyFilesOpen(false)}
         currentUser={effectiveUser}
       />
 
+      {/* Email Required Gate Prompt */}
+      <AuthRequiredDialog
+        isOpen={authPromptOpen}
+        onClose={() => setAuthPromptOpen(false)}
+        onSelectSignIn={() => {
+          setAuthPromptOpen(false);
+          setAuthInitialMode('login');
+          setAuthOpen(true);
+        }}
+        onSelectRegister={() => {
+          setAuthPromptOpen(false);
+          setAuthInitialMode('register');
+          setAuthOpen(true);
+        }}
+      />
+
+      {/* Account Sign-In Modal */}
       <AuthModal
-        isOpen={activeModal === 'auth'}
-        onClose={() => setActiveModal(null)}
-        isSecretAdmin={isSecretAdminParam}
-        onLoginSuccess={(user) => {
-          setCurrentUser(user);
-          try {
-            localStorage.setItem(LOCAL_USER_STORAGE_KEY, JSON.stringify(user));
-          } catch {
-            // Ignore quota issues
-          }
-          if (!user.isAdmin && !isSecretAdminParam) {
-            setIsTrialSimulation(false);
-            localStorage.setItem('metany_admin_trial_mode', 'false');
-          }
+        isOpen={authOpen}
+        onClose={() => setAuthOpen(false)}
+        isSecretAdmin={isSecretAdmin}
+        initialMode={authInitialMode}
+        onLoginSuccess={handleLoginSuccess}
+      />
+
+      {/* Shared Public Result Viewer */}
+      <SharedResultModal
+        payload={sharedPayload}
+        onClose={() => {
+          setSharedPayload(null);
+          clearShareParamFromUrl();
         }}
       />
     </div>
   );
 }
+
+// Keep unused reference guard if needed cleanly via export
+export { KNOWUNITY_SUMMARY_CARDS };

@@ -16,6 +16,7 @@ import { convertFileClientSide, ConvertTargetFormat } from '../../utils/clientAi
 import { validateFileSize } from '../../utils/clientFileReader';
 import { triggerFileDownload } from '../../utils/exactDocumentTranslator';
 import { ToolProgressBar } from '../ToolProgressBar';
+import { ShareResultButton } from '../ShareResultButton';
 import { CommandAuditMeta } from '../../types';
 import { uploadFileToCloudOrServer } from '../../utils/cloudStorage';
 
@@ -321,13 +322,29 @@ export const ConvertModal: React.FC<ConvertModalProps> = ({
                 <span className="text-xs font-bold text-slate-700 dark:text-slate-300 truncate max-w-[260px]">
                   {isRTL ? `جاهز للتحميل: ${downloadFileName}` : `Ready: ${downloadFileName}`}
                 </span>
-                <button
-                  onClick={handleDownload}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>{isRTL ? 'تحميل الملف المحول الآن' : 'Download Converted File'}</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={handleDownload}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>{isRTL ? 'تحميل الملف المحول الآن' : 'Download Converted File'}</span>
+                  </button>
+                  <ShareResultButton
+                    title={
+                      isRTL
+                        ? `تحويل إلى ${targetFormat.toUpperCase()}: ${downloadFileName}`
+                        : `Converted to ${targetFormat.toUpperCase()}: ${downloadFileName}`
+                    }
+                    service="convert"
+                    content={
+                      convertedPreviewText ||
+                      (isRTL
+                        ? `تم تحويل الملف بنجاح إلى صيغة ${targetFormat.toUpperCase()} (${downloadFileName})`
+                        : `Successfully converted file to ${targetFormat.toUpperCase()} (${downloadFileName})`)
+                    }
+                  />
+                </div>
               </div>
 
               {previewImageUrl && (

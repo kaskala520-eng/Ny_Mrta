@@ -1,6 +1,6 @@
 {
   "name": "Meta.Ny",
-  "description": "Meta.Ny - مساحتك الذكية للمستندات والترجمة والأسئلة والبحوث والصوت والصور",
+  "description": "Meta.Ny — منصة تعليمية وإنتاجية ذكية متكاملة للمستندات والترجمة والأسئلة والبحوث العلمية والصوت والصور والمعلم روبوكون ولسان الشعوب لتعلّم جميع لغات العالم بمستويات بلا حدود.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

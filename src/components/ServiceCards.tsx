@@ -5,7 +5,9 @@ import {
   ArrowLeftRight, 
   Mic, 
   Image as ImageIcon, 
-  GraduationCap 
+  GraduationCap,
+  Bot,
+  BookOpen
 } from 'lucide-react';
 import { ServiceType } from '../types';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -19,9 +21,25 @@ export const ServiceCards: React.FC<ServiceCardsProps> = ({
   onSelectService,
   activeService,
 }) => {
-  const { t } = useLanguage();
+  const { t, isRTL } = useLanguage();
 
   const services = [
+    {
+      id: 'robocon' as ServiceType,
+      title: isRTL ? 'المعلم روبوكون (RoboCon)' : 'RoboCon AI Friend',
+      badge: isRTL ? 'جديد' : 'New',
+      icon: Bot,
+      iconBg: 'bg-cyan-500/15 dark:bg-cyan-500/20 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30 dark:border-cyan-400/40',
+      hoverBorder: 'hover:border-cyan-400 dark:hover:border-cyan-500/70 hover:shadow-cyan-500/15',
+    },
+    {
+      id: 'language-secrets' as ServiceType,
+      title: isRTL ? 'لسان الشعوب' : 'Tongues of Peoples',
+      badge: isRTL ? 'مفتوح للجميع' : 'Open',
+      icon: BookOpen,
+      iconBg: 'bg-indigo-500/15 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 dark:border-indigo-400/40',
+      hoverBorder: 'hover:border-indigo-400 dark:hover:border-indigo-500/70 hover:shadow-indigo-500/15',
+    },
     {
       id: 'translate' as ServiceType,
       title: t.serviceTranslate,
@@ -67,7 +85,7 @@ export const ServiceCards: React.FC<ServiceCardsProps> = ({
   ];
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4 my-6">
+    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 gap-3 sm:gap-3.5 my-6">
       {services.map((srv) => {
         const Icon = srv.icon;
         const isSelected = activeService === srv.id;
@@ -76,12 +94,17 @@ export const ServiceCards: React.FC<ServiceCardsProps> = ({
           <button
             key={srv.id}
             onClick={() => onSelectService(srv.id)}
-            className={`flex flex-col items-center justify-center p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border text-center transition-all duration-200 group shadow-xs cursor-pointer ${
+            className={`relative flex flex-col items-center justify-center p-4 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border text-center transition-all duration-200 group shadow-xs cursor-pointer ${
               isSelected
                 ? 'border-blue-600 dark:border-blue-500 ring-2 ring-blue-600/20 dark:ring-blue-500/30 shadow-md'
                 : `border-slate-200/90 dark:border-slate-800 ${srv.hoverBorder} hover:shadow-md dark:hover:bg-slate-800/70 hover:-translate-y-0.5`
             }`}
           >
+            {srv.badge && (
+              <span className="absolute top-2 end-2 text-[9px] font-black px-1.5 py-0.5 rounded-md bg-cyan-600 text-white shadow-xs">
+                {srv.badge}
+              </span>
+            )}
             {/* Round / Soft-square colored icon */}
             <div className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-3 transition-transform group-hover:scale-110 ${srv.iconBg}`}>
               <Icon className="w-6 h-6" />

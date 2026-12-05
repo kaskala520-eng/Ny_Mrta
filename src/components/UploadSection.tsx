@@ -22,6 +22,7 @@ interface UploadSectionProps {
   selectedFile: File | null;
   onClearFile: () => void;
   onQuickAction: (action: ServiceType) => void;
+  requireAuth?: () => boolean;
 }
 
 export const UploadSection: React.FC<UploadSectionProps> = ({
@@ -29,6 +30,7 @@ export const UploadSection: React.FC<UploadSectionProps> = ({
   selectedFile,
   onClearFile,
   onQuickAction,
+  requireAuth,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -51,6 +53,9 @@ export const UploadSection: React.FC<UploadSectionProps> = ({
   };
 
   const processFile = async (file: File) => {
+    if (requireAuth && !requireAuth()) {
+      return;
+    }
     setErrorMessage(null);
     setDetectedPages(null);
     setExtractedChars(null);
@@ -114,6 +119,7 @@ export const UploadSection: React.FC<UploadSectionProps> = ({
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
+    if (requireAuth && !requireAuth()) return;
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       processFile(e.dataTransfer.files[0]);
     }
@@ -123,6 +129,7 @@ export const UploadSection: React.FC<UploadSectionProps> = ({
     if (e.target.files && e.target.files.length > 0) {
       processFile(e.target.files[0]);
     }
+    e.target.value = '';
   };
 
   return (
@@ -197,14 +204,23 @@ export const UploadSection: React.FC<UploadSectionProps> = ({
             </div>
 
             <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/70 px-3 py-1.5 rounded-xl mb-4 space-y-0.5 text-center">
-              <p>سيتم رفع ملفك الى السيرفر ليتمكن الادمن من مراجعته</p>
+              <p>
+                {isRTL
+                  ? 'سيتم رفع ملفك الى السيرفر ليتمكن الادمن من مراجعته'
+                  : 'Your file will be uploaded securely to the server for processing.'}
+              </p>
               <p className="text-emerald-700 dark:text-emerald-300">
-                سيتم حذف ملفك تلقائيا بعد 7 ايام للحفاظ على خصوصيتك
+                {isRTL
+                  ? 'سيتم حذف ملفك تلقائيا بعد 7 ايام للحفاظ على خصوصيتك'
+                  : 'Your file will be automatically deleted after 7 days to protect your privacy.'}
               </p>
             </div>
 
             <button
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => {
+                if (requireAuth && !requireAuth()) return;
+                fileInputRef.current?.click();
+              }}
               className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow-md shadow-blue-600/25 transition-all hover:scale-102 cursor-pointer"
             >
               <FileUp className="w-4 h-4" />
@@ -255,9 +271,15 @@ export const UploadSection: React.FC<UploadSectionProps> = ({
             </div>
 
             <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/70 px-3 py-1.5 rounded-xl mb-3 space-y-0.5 text-center">
-              <p>سيتم رفع ملفك الى السيرفر ليتمكن الادمن من مراجعته</p>
+              <p>
+                {isRTL
+                  ? 'سيتم رفع ملفك الى السيرفر ليتمكن الادمن من مراجعته'
+                  : 'Your file will be uploaded securely to the server for processing.'}
+              </p>
               <p className="text-emerald-700 dark:text-emerald-300">
-                سيتم حذف ملفك تلقائيا بعد 7 ايام للحفاظ على خصوصيتك
+                {isRTL
+                  ? 'سيتم حذف ملفك تلقائيا بعد 7 ايام للحفاظ على خصوصيتك'
+                  : 'Your file will be automatically deleted after 7 days to protect your privacy.'}
               </p>
             </div>
 

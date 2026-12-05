@@ -1,7 +1,16 @@
 import JSZip from 'jszip';
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
-import { translateBatchClientSide, translateTextClientSide } from './clientTranslator';
+import mammoth from 'mammoth';
+import {
+  isRtlLangCode,
+  resolveLangCode,
+  translateBatchClientSide,
+} from './clientTranslator';
+import { isProtectedScientificSymbol } from './scientificGuards';
+import {
+  translateImageVisualExact,
+  translatePdfVisualExact,
+  VisualTranslatedPage,
+} from './visualPageTranslator';
 
 function escapeXml(unsafe: string): string {
   return unsafe
@@ -42,39 +51,177 @@ export function getTranslatedFileName(originalName: string, targetLang: string):
 }
 
 export function isPureFormulaOrSymbol(raw: string): boolean {
-  const t = raw.trim();
-  if (!t) return false;
-  if (/^[\d\s.,;:!?_+\-=/*^%&|~<>()\[\]{}#$@'"`\\°Ωµα-ωΑ-Ω]+$/.test(t)) return true;
-  if (/^[a-zA-Z0-9_\s]{1,10}\s*=\s*[a-zA-Z0-9_\s.+\-*/^()]+$/.test(t)) return true;
-  if (/^(sin|cos|tan|cot|sec|csc|log|log10|ln|exp|sqrt|abs|diff|int|plot|linspace)\s*\(.*\)$/i.test(t)) return true;
-  if (/^\${1,2}[^$]+\${1,2}$/.test(t)) return true;
-  if (/^\d+(\.\d+)?\s*(m\/s|km\/h|kg|g|mg|hz|khz|mhz|ghz|°c|k|ω|ohm|v|mv|kv|a|ma|w|kw|mw|j|kj|n|pa|kpa|bar|mol)$/i.test(t)) return true;
-  if (/^([a-zA-Z]|theta|alpha|beta|gamma|lambda|omega|pi|mu|phi|rho|sigma|tau)(\s*[\^_]\s*[a-zA-Z0-9]+)?$/i.test(t)) return true;
-  return false;
+  return isProtectedScientificSymbol(raw);
 }
 
 /**
- * Batch translate an array of strings 100% client-side via LibreTranslate -> MyMemory
+ * Batch translate an array of strings with scientific preservation
  */
 export async function translateBatchSentences(
   items: string[],
   targetLang: string = 'العربية',
   _unusedKey?: string,
-  onProgress?: (processed: number, total: number) => void
+  onProgress?: (processed: number, total: number) => void,
+  sourceLang: string = 'auto'
 ): Promise<string[]> {
-  return translateBatchClientSide(items, targetLang, onProgress);
+  return translateBatchClientSide(items, targetLang, onProgress, sourceLang);
 }
 
 /**
- * Translate DOCX in-place via JSZip while preserving tables (<w:tbl>), images (<w:drawing>), & styles (<w:pPr>)
+ * Translates all <w:t> runs inside a Word XML part (document, header, footer, footnotes),
+ * coalescing adjacent same-styled runs so sentences translate smoothly while keeping red/bold
+ * formatting, tables, A4 sectPr margins, and page numbers 100% intact.
+ */
+async function translateWordXmlPart(
+  xmlText: string,
+  sourceLang: string,
+  targetLang: string,
+  setRtlBidi: boolean,
+  onStatus?: (msg: string) => void
+): Promise<{ xml: string; count: number }> {
+  const paragraphRegex = /<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g;
+  const paragraphs: Array<{ start: number; end: number; raw: string }> = [];
+  let pm: RegExpExecArray | null;
+  while ((pm = paragraphRegex.exec(xmlText)) !== null) {
+    paragraphs.push({ start: pm.index, end: pm.index + pm[0].length, raw: pm[0] });
+  }
+
+  interface SpanTask {
+    paraIndex: number;
+    nodeIndices: number[]; // indices of <w:t> in that paragraph
+    combinedText: string;
+  }
+
+  const parsedParagraphs = paragraphs.map((p) => {
+    const wtRegex = /(<w:t(?:\s+[^>]*)?>)([\s\S]*?)(<\/w:t>)/g;
+    const nodes: Array<{
+      start: number;
+      end: number;
+      openTag: string;
+      text: string;
+      closeTag: string;
+    }> = [];
+    let wm: RegExpExecArray | null;
+    while ((wm = wtRegex.exec(p.raw)) !== null) {
+      nodes.push({
+        start: wm.index,
+        end: wm.index + wm[0].length,
+        openTag: wm[1],
+        text: unescapeXml(wm[2]),
+        closeTag: wm[3],
+      });
+    }
+    return { ...p, nodes };
+  });
+
+  // Group contiguous <w:t> nodes within each paragraph that are separated only by simple run tags
+  // without <w:drawing>, <w:pict>, <w:br>, or <w:instrText>
+  const spanTasks: SpanTask[] = [];
+  parsedParagraphs.forEach((p, pIdx) => {
+    if (!p.nodes.length) return;
+    let group: number[] = [0];
+
+    for (let i = 1; i < p.nodes.length; i++) {
+      const between = p.raw.slice(p.nodes[i - 1].end, p.nodes[i].start);
+      const hasHardBreakOrMedia =
+        /<w:(?:drawing|pict|br|cr|tab|instrText|fldChar|footnoteReference|endnoteReference)/i.test(
+          between
+        );
+      // Also keep separate spans when run formatting (<w:rPr>) changes (e.g. red bold vs normal)
+      const prevRunStart = p.raw.lastIndexOf('<w:r', p.nodes[i - 1].start);
+      const currRunStart = p.raw.lastIndexOf('<w:r', p.nodes[i].start);
+      const prevRpr = prevRunStart >= 0 ? p.raw.slice(prevRunStart, p.nodes[i - 1].start).match(/<w:rPr>[\s\S]*?<\/w:rPr>/)?.[0] || '' : '';
+      const currRpr = currRunStart >= 0 ? p.raw.slice(currRunStart, p.nodes[i].start).match(/<w:rPr>[\s\S]*?<\/w:rPr>/)?.[0] || '' : '';
+
+      if (!hasHardBreakOrMedia && prevRpr === currRpr) {
+        group.push(i);
+      } else {
+        const text = group.map((idx) => p.nodes[idx].text).join('');
+        if (text.trim() && !isProtectedScientificSymbol(text.trim())) {
+          spanTasks.push({ paraIndex: pIdx, nodeIndices: group, combinedText: text });
+        }
+        group = [i];
+      }
+    }
+
+    const lastText = group.map((idx) => p.nodes[idx].text).join('');
+    if (lastText.trim() && !isProtectedScientificSymbol(lastText.trim())) {
+      spanTasks.push({ paraIndex: pIdx, nodeIndices: group, combinedText: lastText });
+    }
+  });
+
+  if (spanTasks.length > 0) {
+    const translated = await translateBatchClientSide(
+      spanTasks.map((t) => t.combinedText),
+      targetLang,
+      (proc, tot) => onStatus?.(`ترجمة مستند Word: ${proc} من ${tot} فقرة/عنصر...`),
+      sourceLang
+    );
+
+    spanTasks.forEach((task, idx) => {
+      const nodes = parsedParagraphs[task.paraIndex].nodes;
+      const newText = translated[idx] || task.combinedText;
+      nodes[task.nodeIndices[0]].text = newText;
+      for (let k = 1; k < task.nodeIndices.length; k++) {
+        nodes[task.nodeIndices[k]].text = '';
+      }
+    });
+  }
+
+  // Rebuild XML preserving every margin, table, drawing, color, and page number
+  let rebuiltXml = '';
+  let lastCursor = 0;
+
+  for (const p of parsedParagraphs) {
+    rebuiltXml += xmlText.slice(lastCursor, p.start);
+
+    let pOut = '';
+    let pCursor = 0;
+    for (const node of p.nodes) {
+      pOut += p.raw.slice(pCursor, node.start);
+      const openWithSpace = node.openTag.includes('xml:space')
+        ? node.openTag
+        : node.openTag.replace('<w:t', '<w:t xml:space="preserve"');
+      pOut += `${openWithSpace}${escapeXml(node.text)}${node.closeTag}`;
+      pCursor = node.end;
+    }
+    pOut += p.raw.slice(pCursor);
+
+    // Inject <w:bidi/> inside <w:pPr> for RTL languages if not present
+    if (setRtlBidi && p.nodes.some((n) => n.text.trim().length > 0)) {
+      if (/<w:pPr\s*>/i.test(pOut) && !/<w:bidi\b/i.test(pOut)) {
+        pOut = pOut.replace(/<w:pPr\s*>/i, '<w:pPr><w:bidi/>');
+      } else if (!/<w:pPr\b/i.test(pOut)) {
+        pOut = pOut.replace(/(<w:p(?:\s[^>]*)?>)/i, '$1<w:pPr><w:bidi/></w:pPr>');
+      }
+    }
+
+    rebuiltXml += pOut;
+    lastCursor = p.end;
+  }
+  rebuiltXml += xmlText.slice(lastCursor);
+
+  return { xml: rebuiltXml, count: spanTasks.length };
+}
+
+/**
+ * Translate DOCX in-place via JSZip while preserving A4 page layout, margins, headers, footers,
+ * page numbers, tables, colors/bold headings, AND translating text inside embedded diagram images!
  */
 export async function translateDocxExact(
   fileBuffer: ArrayBuffer,
   originalFileName: string,
   targetLang: string,
-  onStatus?: (status: string) => void
-): Promise<{ blob: Blob; fileName: string; translatedCount: number }> {
-  onStatus?.('JSZip: فحص وفك ضغط مستند Word الأصلي...');
+  onStatus?: (status: string) => void,
+  sourceLang: string = 'auto'
+): Promise<{
+  blob: Blob;
+  fileName: string;
+  translatedCount: number;
+  originalHtmlPreview?: string;
+  translatedHtmlPreview?: string;
+}> {
+  onStatus?.('فك ضغط مستند Word الأصلي وفحص الصفحات والهوامش والرسومات...');
   const zip = await JSZip.loadAsync(fileBuffer.slice(0));
   const docXmlFile = zip.file('word/document.xml');
 
@@ -82,66 +229,90 @@ export async function translateDocxExact(
     throw new Error('الملف ليس مستند DOCX صالحاً (word/document.xml غير موجود).');
   }
 
-  const docXml = await docXmlFile.async('text');
-  const wtRegex = /(<w:t(?:\s+[^>]*)?>)([\s\S]*?)(<\/w:t>)/g;
-  const matches: Array<{ full: string; openTag: string; text: string; closeTag: string; index: number }> = [];
-
-  let match: RegExpExecArray | null;
-  while ((match = wtRegex.exec(docXml)) !== null) {
-    matches.push({
-      full: match[0],
-      openTag: match[1],
-      text: match[2],
-      closeTag: match[3],
-      index: match.index,
-    });
+  let origHtml = '';
+  try {
+    const mOrig = await mammoth.convertToHtml(
+      { arrayBuffer: fileBuffer.slice(0) },
+      {
+        convertImage: mammoth.images.imgElement((image) =>
+          image.read('base64').then((b64) => ({ src: `data:${image.contentType};base64,${b64}` }))
+        ),
+      }
+    );
+    origHtml = mOrig.value || '';
+  } catch {
+    // ignore preview warning
   }
 
-  const textsToTranslate: string[] = [];
-  const indexMap: number[] = [];
+  const isRTL = isRtlLangCode(resolveLangCode(targetLang));
+  let totalTranslated = 0;
 
-  for (let i = 0; i < matches.length; i++) {
-    const rawText = unescapeXml(matches[i].text);
-    if (rawText.trim().length > 0 && !isPureFormulaOrSymbol(rawText)) {
-      textsToTranslate.push(rawText);
-      indexMap.push(i);
+  // Translate main body + headers + footers + footnotes/endnotes
+  const xmlTargets = [
+    'word/document.xml',
+    ...zip
+      .file(/^word\/(?:header|footer)\d*\.xml$/)
+      .map((f) => f.name),
+    'word/footnotes.xml',
+    'word/endnotes.xml',
+  ];
+
+  for (const xmlPath of xmlTargets) {
+    const f = zip.file(xmlPath);
+    if (!f) continue;
+    const rawXml = await f.async('text');
+    const res = await translateWordXmlPart(rawXml, sourceLang, targetLang, isRTL, onStatus);
+    zip.file(xmlPath, res.xml);
+    totalTranslated += res.count;
+  }
+
+  // Translate embedded diagrams/figures inside word/media/*.png|jpg|jpeg
+  const mediaImages = zip.file(/^word\/media\/.+\.(png|jpg|jpeg)$/i);
+  for (let i = 0; i < mediaImages.length; i++) {
+    const imgEntry = mediaImages[i];
+    const lowerImg = imgEntry.name.toLowerCase();
+    const mime = lowerImg.endsWith('.png') ? 'image/png' : 'image/jpeg';
+    try {
+      onStatus?.(`ترجمة النصوص داخل الرسمة المرفقة (${i + 1} من ${mediaImages.length})...`);
+      const b64 = await imgEntry.async('base64');
+      const dataUrl = `data:${mime};base64,${b64}`;
+      const imgRes = await translateImageVisualExact(dataUrl, mime, sourceLang, targetLang);
+      if (imgRes.regionsCount > 0) {
+        const translatedArrBuf = await imgRes.translatedBlob.arrayBuffer();
+        zip.file(imgEntry.name, translatedArrBuf);
+      }
+    } catch {
+      // Preserve original image if diagram translation encounters any issue
     }
   }
-
-  onStatus?.(`LibreTranslate/MyMemory: ترجمة ${textsToTranslate.length} عنصر نصي مع حفظ الجداول والصور...`);
-
-  const translatedSegments = await translateBatchClientSide(
-    textsToTranslate,
-    targetLang,
-    (proc, tot) => onStatus?.(`ترجمة مستند Word: ${proc} من ${tot} عنصر...`)
-  );
-
-  for (let k = 0; k < indexMap.length; k++) {
-    const matchIdx = indexMap[k];
-    const transText = translatedSegments[k] || textsToTranslate[k];
-    matches[matchIdx].text = escapeXml(transText);
-  }
-
-  let modifiedDocXml = '';
-  let lastIndex = 0;
-  for (const m of matches) {
-    modifiedDocXml += docXml.slice(lastIndex, m.index);
-    modifiedDocXml += `${m.openTag}${m.text}${m.closeTag}`;
-    lastIndex = m.index + m.full.length;
-  }
-  modifiedDocXml += docXml.slice(lastIndex);
-
-  zip.file('word/document.xml', modifiedDocXml);
 
   const outputBlob = await zip.generateAsync({
     type: 'blob',
     mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   });
 
+  let transHtml = '';
+  try {
+    const outBuf = await outputBlob.arrayBuffer();
+    const mTrans = await mammoth.convertToHtml(
+      { arrayBuffer: outBuf },
+      {
+        convertImage: mammoth.images.imgElement((image) =>
+          image.read('base64').then((b64) => ({ src: `data:${image.contentType};base64,${b64}` }))
+        ),
+      }
+    );
+    transHtml = mTrans.value || '';
+  } catch {
+    // ignore preview warning
+  }
+
   return {
     blob: outputBlob,
     fileName: getTranslatedFileName(originalFileName, targetLang),
-    translatedCount: textsToTranslate.length,
+    translatedCount: totalTranslated,
+    originalHtmlPreview: origHtml || undefined,
+    translatedHtmlPreview: transHtml || undefined,
   };
 }
 
@@ -152,9 +323,10 @@ export async function translateXlsxExact(
   fileBuffer: ArrayBuffer,
   originalFileName: string,
   targetLang: string,
-  onStatus?: (status: string) => void
+  onStatus?: (status: string) => void,
+  sourceLang: string = 'auto'
 ): Promise<{ blob: Blob; fileName: string; translatedCount: number }> {
-  onStatus?.('JSZip: فحص مصنف Excel وحفظ التنسيقات والأعمدة...');
+  onStatus?.('فحص مصنف Excel وحفظ التنسيقات والأعمدة...');
   const zip = await JSZip.loadAsync(fileBuffer.slice(0));
   let totalTranslated = 0;
 
@@ -187,9 +359,12 @@ export async function translateXlsxExact(
     }
 
     if (textsToTranslate.length > 0) {
-      onStatus?.(`LibreTranslate/MyMemory: ترجمة ${textsToTranslate.length} خلية نصية في Excel...`);
-      const translated = await translateBatchClientSide(textsToTranslate, targetLang, (p, t) =>
-        onStatus?.(`ترجمة Excel: ${p} من ${t} خلية...`)
+      onStatus?.(`ترجمة ${textsToTranslate.length} خلية نصية في Excel...`);
+      const translated = await translateBatchClientSide(
+        textsToTranslate,
+        targetLang,
+        (p, t) => onStatus?.(`ترجمة Excel: ${p} من ${t} خلية...`),
+        sourceLang
       );
 
       for (let k = 0; k < indexMap.length; k++) {
@@ -230,9 +405,10 @@ export async function translatePptxExact(
   fileBuffer: ArrayBuffer,
   originalFileName: string,
   targetLang: string,
-  onStatus?: (status: string) => void
+  onStatus?: (status: string) => void,
+  sourceLang: string = 'auto'
 ): Promise<{ blob: Blob; fileName: string; translatedCount: number }> {
-  onStatus?.('JSZip: فحص شرائح PowerPoint...');
+  onStatus?.('فحص شرائح PowerPoint...');
   const zip = await JSZip.loadAsync(fileBuffer.slice(0));
   const slideFiles = zip.file(/^ppt\/slides\/slide\d+\.xml$/);
 
@@ -272,7 +448,12 @@ export async function translatePptxExact(
 
     if (textsToTranslate.length > 0) {
       onStatus?.(`ترجمة شريحة ${s + 1} من ${slideFiles.length}...`);
-      const translated = await translateBatchClientSide(textsToTranslate, targetLang);
+      const translated = await translateBatchClientSide(
+        textsToTranslate,
+        targetLang,
+        undefined,
+        sourceLang
+      );
 
       for (let k = 0; k < indexMap.length; k++) {
         const matchIdx = indexMap[k];
@@ -306,92 +487,142 @@ export async function translatePptxExact(
 }
 
 /**
- * Translate PDF text and render a genuine translated multi-page PDF Blob via html2canvas + jsPDF
+ * Translate PDF page-by-page preserving 100% of A4 size, margins, headers/footers,
+ * page numbers, red/bold colors, equations, circuit labels & translated diagrams.
  */
 export async function translatePdfExact(
+  fileBuffer: ArrayBuffer,
   originalFileName: string,
   targetLang: string,
-  sourceExtractedText: string,
-  onStatus?: (status: string) => void
-): Promise<{ blob: Blob; fileName: string; translatedText: string }> {
-  onStatus?.('جاري ترجمة نصوص ملف PDF عبر LibreTranslate / MyMemory...');
-  const { translatedText } = await translateTextClientSide(
-    sourceExtractedText,
+  onStatus?: (status: string) => void,
+  sourceLang: string = 'auto',
+  onProgress?: (percent: number, status: string) => void
+): Promise<{
+  blob: Blob;
+  fileName: string;
+  translatedText: string;
+  originalText: string;
+  pages: VisualTranslatedPage[];
+  pageCount: number;
+}> {
+  const res = await translatePdfVisualExact(
+    fileBuffer,
+    originalFileName,
+    sourceLang,
     targetLang,
-    'auto',
-    (p) => onStatus?.(p.status)
+    onProgress,
+    onStatus
   );
 
-  const isRTL = /عرب|arabic|kurd|كرد|فارس|persian/i.test(targetLang);
-  const container = document.createElement('div');
-  container.style.position = 'fixed';
-  container.style.left = '-9999px';
-  container.style.top = '0';
-  container.style.width = '794px';
-  container.style.padding = '36px 44px';
-  container.style.backgroundColor = '#ffffff';
-  container.style.color = '#0f172a';
-  container.style.fontFamily = "'Cairo', Arial, sans-serif";
-  container.style.direction = isRTL ? 'rtl' : 'ltr';
-  container.style.textAlign = isRTL ? 'right' : 'left';
-  container.innerHTML = `
-    <div style="border-bottom:2px solid #2563eb;padding-bottom:10px;margin-bottom:16px;">
-      <div style="font-size:16px;font-weight:800;color:#1e3a8a;">${escapeXml(originalFileName)} (${escapeXml(targetLang)})</div>
-    </div>
-    <div style="font-size:12px;line-height:1.85;white-space:pre-wrap;">${escapeXml(translatedText)}</div>
-  `;
-  document.body.appendChild(container);
-
-  try {
-    const canvas = await html2canvas(container, { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: 794 });
-    const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
-    const printWidth = 190;
-    const printHeight = 277;
-    const imgHeight = (canvas.height * printWidth) / canvas.width;
-
-    let heightLeft = imgHeight;
-    let position = 10;
-    pdf.addImage(canvas, 'JPEG', 10, position, printWidth, imgHeight, undefined, 'FAST');
-    heightLeft -= printHeight;
-    while (heightLeft > 0) {
-      position -= printHeight;
-      pdf.addPage();
-      pdf.addImage(canvas, 'JPEG', 10, position, printWidth, imgHeight, undefined, 'FAST');
-      heightLeft -= printHeight;
-    }
-
-    const outputBlob = pdf.output('blob');
-    return {
-      blob: outputBlob,
-      fileName: getTranslatedFileName(originalFileName, targetLang),
-      translatedText,
-    };
-  } finally {
-    if (document.body.contains(container)) document.body.removeChild(container);
-  }
+  return {
+    blob: res.blob,
+    fileName: getTranslatedFileName(originalFileName, targetLang),
+    translatedText: res.translatedText,
+    originalText: res.originalText,
+    pages: res.pages,
+    pageCount: res.pageCount,
+  };
 }
 
 export async function translateExactDocument(
   file: File,
   targetLang: string,
-  sourceText?: string,
-  onStatus?: (status: string) => void
-): Promise<{ blob: Blob; fileName: string; translatedCount?: number; pageCount?: number; fileType: string }> {
+  _sourceText?: string,
+  onStatus?: (status: string) => void,
+  sourceLang: string = 'auto',
+  onProgress?: (percent: number, status: string) => void
+): Promise<{
+  blob: Blob;
+  fileName: string;
+  translatedCount?: number;
+  pageCount?: number;
+  fileType: string;
+  pages?: VisualTranslatedPage[];
+  originalText?: string;
+  translatedText?: string;
+  originalHtmlPreview?: string;
+  translatedHtmlPreview?: string;
+  imageWidth?: number;
+  imageHeight?: number;
+}> {
   const lowerName = file.name.toLowerCase();
+  const mime = (file.type || '').toLowerCase();
+
+  // Image Document (.jpg, .jpeg, .png, .webp)
+  if (
+    mime.startsWith('image/') ||
+    /\.(png|jpg|jpeg|webp|bmp)$/i.test(lowerName)
+  ) {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('تعذر قراءة ملف الصورة.'));
+      reader.readAsDataURL(file);
+    });
+    const outMime =
+      mime === 'image/jpeg' || lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')
+        ? 'image/jpeg'
+        : 'image/png';
+    onProgress?.(15, 'جاري قراءة النصوص والرسومات داخل الصورة...');
+    const imgRes = await translateImageVisualExact(dataUrl, outMime, sourceLang, targetLang, {
+      onStatus: (msg) => onStatus?.(msg),
+    });
+    onProgress?.(100, 'تمت ترجمة الصورة مع الحفاظ على التصميم والرسومات بنظافة.');
+
+    const singlePage: VisualTranslatedPage = {
+      pageNumber: 1,
+      originalDataUrl: imgRes.originalDataUrl,
+      translatedDataUrl: imgRes.translatedDataUrl,
+      widthMm: 210,
+      heightMm: 297,
+      originalText: imgRes.originalText,
+      translatedText: imgRes.translatedText,
+      regionsCount: imgRes.regionsCount,
+    };
+
+    return {
+      blob: imgRes.translatedBlob,
+      fileName: getTranslatedFileName(file.name, targetLang),
+      translatedCount: imgRes.regionsCount,
+      pageCount: 1,
+      fileType: 'image',
+      pages: [singlePage],
+      originalText: imgRes.originalText,
+      translatedText: imgRes.translatedText,
+      imageWidth: imgRes.width,
+      imageHeight: imgRes.height,
+    };
+  }
+
   const arrayBuffer = await file.arrayBuffer();
 
-  if (lowerName.endsWith('.docx') || file.type.includes('wordprocessingml')) {
-    const res = await translateDocxExact(arrayBuffer, file.name, targetLang, onStatus);
+  if (lowerName.endsWith('.docx') || mime.includes('wordprocessingml')) {
+    const res = await translateDocxExact(arrayBuffer, file.name, targetLang, onStatus, sourceLang);
     return { ...res, fileType: 'docx' };
-  } else if (lowerName.endsWith('.xlsx') || file.type.includes('spreadsheetml')) {
-    const res = await translateXlsxExact(arrayBuffer, file.name, targetLang, onStatus);
+  } else if (lowerName.endsWith('.xlsx') || mime.includes('spreadsheetml')) {
+    const res = await translateXlsxExact(arrayBuffer, file.name, targetLang, onStatus, sourceLang);
     return { ...res, fileType: 'xlsx' };
-  } else if (lowerName.endsWith('.pptx') || file.type.includes('presentationml')) {
-    const res = await translatePptxExact(arrayBuffer, file.name, targetLang, onStatus);
+  } else if (lowerName.endsWith('.pptx') || mime.includes('presentationml')) {
+    const res = await translatePptxExact(arrayBuffer, file.name, targetLang, onStatus, sourceLang);
     return { ...res, fileType: 'pptx' };
-  } else if (lowerName.endsWith('.pdf') || file.type.includes('pdf')) {
-    const res = await translatePdfExact(file.name, targetLang, sourceText || '', onStatus);
-    return { blob: res.blob, fileName: res.fileName, fileType: 'pdf' };
+  } else if (lowerName.endsWith('.pdf') || mime.includes('pdf')) {
+    const res = await translatePdfExact(
+      arrayBuffer,
+      file.name,
+      targetLang,
+      onStatus,
+      sourceLang,
+      onProgress
+    );
+    return {
+      blob: res.blob,
+      fileName: res.fileName,
+      pageCount: res.pageCount,
+      pages: res.pages,
+      originalText: res.originalText,
+      translatedText: res.translatedText,
+      fileType: 'pdf',
+    };
   } else {
     throw new Error(`صيغة الملف (${file.name}) غير مدعومة للترجمة الهيكلية المباشرة.`);
   }

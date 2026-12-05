@@ -5,15 +5,91 @@ export type ServiceType =
   | 'voice'
   | 'image'
   | 'research'
-  | 'solve';
+  | 'solve'
+  | 'robocon'
+  | 'language-secrets';
+
+export interface UserLocationInfo {
+  country: string;
+  countryAr?: string;
+  countryCode: string;
+  city?: string;
+  region?: string;
+  timezone?: string;
+  flagEmoji?: string;
+  source: 'ip_api' | 'server_headers' | 'timezone_locale';
+  detectedAt: string;
+}
+
+export type SubscriptionPlanId = 'daily' | 'monthly' | 'yearly';
+
+export interface StudyProfile {
+  country: string;
+  age: number;
+  grade: string;
+}
+
+export interface StudyPartnerPrefs {
+  gender: 'female' | 'male';
+  preferredPartnerGender: 'female' | 'male' | 'any';
+  matchScope: 'same_grade' | 'any_grade';
+}
+
+export interface PublicStudyPartner {
+  id: string;
+  name: string;
+  age: number;
+  country: string;
+  grade: string;
+  gender: 'female' | 'male';
+  isRegisteredUser?: boolean;
+  isOnline?: boolean;
+}
+
+export interface StudyPartnerRequest {
+  id: string;
+  fromUserId: string;
+  fromName: string;
+  fromCountry?: string;
+  fromAge?: number;
+  fromGrade?: string;
+  toPartnerId: string;
+  toPartnerName: string;
+  toCountry?: string;
+  toAge?: number;
+  toGrade?: string;
+  status: 'pending' | 'accepted' | 'declined';
+  roomId: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface StudyPartnerChatMessage {
+  id: string;
+  roomId: string;
+  senderId: string;
+  senderName: string;
+  recipientId: string;
+  content: string;
+  createdAt: string;
+}
 
 export interface User {
   id: string;
   name: string;
   email: string;
+  isAuthenticated?: boolean;
+  preferredLanguage?: string;
+  studyProfile?: StudyProfile;
+  studyPartnerPrefs?: StudyPartnerPrefs;
+  hasCustomGeminiKey?: boolean;
   isAdmin: boolean;
   isVIP: boolean;
+  vipPlan?: SubscriptionPlanId;
   vipExpiresAt?: string;
+  autoRenew?: false;
+  subscriptionExpired?: boolean;
+  lastExpiredPlan?: SubscriptionPlanId;
   hideAds: boolean;
   isBanned?: boolean;
   visitCount?: number;
@@ -22,6 +98,19 @@ export interface User {
   lastLoginDate: string;
   createdAt: string;
   streakRewardClaimed?: boolean;
+  country?: string;
+  countryCode?: string;
+  city?: string;
+  region?: string;
+  timezone?: string;
+  location?: UserLocationInfo;
+}
+
+export function isLoggedInAccount(user?: User | null): boolean {
+  if (!user) return false;
+  if (user.isAuthenticated === true) return true;
+  if (user.isAdmin) return true;
+  return Boolean(user.id && user.id !== 'local_user' && user.email && user.email.includes('@'));
 }
 
 export interface CommandAuditMeta {
@@ -32,6 +121,9 @@ export interface CommandAuditMeta {
   attachedFileSize?: number;
   attachedFileType?: string;
   targetLang?: string;
+  userCountry?: string;
+  userCountryCode?: string;
+  userCity?: string;
   originalFileUrl?: string;
   originalFileStoragePath?: string;
   resultFileUrl?: string;

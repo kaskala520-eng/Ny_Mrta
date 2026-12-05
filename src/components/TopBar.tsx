@@ -10,17 +10,20 @@ import {
   Sun,
   Moon,
   LogIn,
+  Users,
 } from 'lucide-react';
-import { User } from '../types';
+import { User, isLoggedInAccount } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import { MetaNyLogo } from './MetaNyLogo';
 
 interface TopBarProps {
   user: User | null;
   onToggleSidebar?: () => void;
   onOpenChat: () => void;
+  onOpenStudyPartner?: () => void;
   onOpenAuth?: () => void;
   onOpenAdmin?: () => void;
   onSwitchRole: (role: 'admin' | 'regular') => void;
@@ -36,6 +39,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   user,
   onToggleSidebar,
   onOpenChat,
+  onOpenStudyPartner,
   onOpenAuth,
   onOpenAdmin,
   onSwitchRole,
@@ -47,7 +51,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   adminNotificationBadgeCount = 0,
 }) => {
   const [showNotifications, setShowNotifications] = useState(false);
-  const { t, isRTL } = useLanguage();
+  const { t, isRTL, language } = useLanguage();
+  const isArabic = language === 'ar' || isRTL;
+  const isSignedIn = isLoggedInAccount(user);
   const { isDark, toggleTheme } = useTheme();
 
   return (
@@ -121,7 +127,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             onClick={onOpenStreakModal}
             className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-700/60 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors shadow-2xs cursor-pointer"
-            title={isRTL ? 'مكافأة 30 يوماً متواصلاً' : '30-day loyalty reward'}
+            title={isArabic ? 'مكافأة 30 يوماً متواصلاً' : '30-day loyalty reward'}
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-500 animate-pulse" />
             <span>
@@ -176,12 +182,30 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             onClick={onOpenAuth}
             data-testid="topbar-signin-btn"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/70 text-xs font-bold transition-all shadow-2xs cursor-pointer"
-            title={isRTL ? 'تسجيل الدخول بالبريد الإلكتروني' : 'Sign in with email'}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-2xs cursor-pointer whitespace-nowrap ${
+              isSignedIn
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70'
+                : 'bg-blue-600 hover:bg-blue-700 text-white border border-blue-600'
+            }`}
+            title={isArabic ? 'تسجيل الدخول بالبريد الإلكتروني' : 'Sign in with email'}
           >
-            <LogIn className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-            <span className="hidden sm:inline">
-              {isRTL ? 'تسجيل الدخول' : 'Sign In'}
+            <LogIn className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline max-w-[140px] truncate">
+              {isSignedIn ? user?.name : isArabic ? 'تسجيل دخول' : 'Sign In'}
+            </span>
+          </button>
+        )}
+
+        {/* Separate Study Partner Window shortcut — visible ONLY for signed-in users */}
+        {isSignedIn && onOpenStudyPartner && (
+          <button
+            type="button"
+            onClick={onOpenStudyPartner}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/70 text-xs font-bold transition-all shadow-2xs cursor-pointer whitespace-nowrap"
+          >
+            <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span className="hidden md:inline">
+              {isArabic ? 'شريك دراستي' : 'Study Partner'}
             </span>
           </button>
         )}
@@ -252,9 +276,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-white font-['Plus_Jakarta_Sans',sans-serif]">
             Meta.Ny
           </span>
-          <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center shadow-md shadow-blue-500/20 text-white font-black text-lg tracking-tighter">
-            M
-          </div>
+          <MetaNyLogo size="sm" />
         </div>
       </div>
     </header>

@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx';
 import JSZip from 'jszip';
 import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
+import { safeHtml2Canvas } from './safeHtml2Canvas';
 import { readFileClientSide, renderPdfPagesToImages } from './clientFileReader';
 import {
   buildTxtBlob,
@@ -67,7 +67,7 @@ export async function renderTextToPdfBlob(text: string, title: string): Promise<
   document.body.appendChild(container);
 
   try {
-    const canvas = await html2canvas(container, { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: 794 });
+    const canvas = await safeHtml2Canvas(container, { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: 794 });
     const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
     const printWidth = 190;
     const printHeight = 277;
@@ -118,7 +118,7 @@ async function renderTextToImageBlob(
   document.body.appendChild(container);
 
   try {
-    const canvas = await html2canvas(container, { scale: 1.5, backgroundColor: '#ffffff', windowWidth: 900 });
+    const canvas = await safeHtml2Canvas(container, { scale: 1.5, backgroundColor: '#ffffff', windowWidth: 900 });
     return await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
         (b) => (b ? resolve(b) : reject(new Error('Failed to generate image'))),
@@ -1344,7 +1344,7 @@ export async function renderQuestionsBundleToPdfBlob(
     document.body.appendChild(container);
 
     try {
-      const canvas = await html2canvas(container, {
+      const canvas = await safeHtml2Canvas(container, {
         scale: 2,
         useCORS: true,
         backgroundColor: '#ffffff',

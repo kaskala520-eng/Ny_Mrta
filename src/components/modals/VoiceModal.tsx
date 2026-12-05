@@ -22,6 +22,7 @@ import { buildTxtBlob, buildWordDocBlob } from '../../utils/clientTranslator';
 import { triggerFileDownload } from '../../utils/exactDocumentTranslator';
 import { convertAudioToVoicePdf, AudioToPdfResult } from '../../utils/audioPdfConverter';
 import { ToolProgressBar } from '../ToolProgressBar';
+import { ShareResultButton } from '../ShareResultButton';
 import { CommandAuditMeta } from '../../types';
 import { uploadFileToCloudOrServer } from '../../utils/cloudStorage';
 
@@ -890,6 +891,13 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                       <Download className="w-3.5 h-3.5" />
                       <span>Word</span>
                     </button>
+                    <ShareResultButton
+                      title={isRTL ? 'نص مفرغ من الصوت' : 'Voice Transcript'}
+                      service="voice"
+                      content={transcribedText}
+                      disabled={!transcribedText.trim()}
+                      compact
+                    />
                   </div>
                 </div>
 
@@ -1066,18 +1074,30 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                         ? `تم تجهيز الملف الصوتي (MetaNy_Voice.${recordedExt})`
                         : `Audio Ready (MetaNy_Voice.${recordedExt})`}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => triggerFileDownload(recordedAudioBlob, `MetaNy_Voice.${recordedExt}`)}
-                      className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shadow-xs"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>
-                        {isRTL
-                          ? `تحميل الصوت (.${recordedExt.toUpperCase()})`
-                          : `Download Audio (.${recordedExt.toUpperCase()})`}
-                      </span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => triggerFileDownload(recordedAudioBlob, `MetaNy_Voice.${recordedExt}`)}
+                        className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shadow-xs"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>
+                          {isRTL
+                            ? `تحميل الصوت (.${recordedExt.toUpperCase()})`
+                            : `Download Audio (.${recordedExt.toUpperCase()})`}
+                        </span>
+                      </button>
+                      <ShareResultButton
+                        title={
+                          isRTL
+                            ? `تحويل النص إلى صوت (MetaNy_Voice.${recordedExt})`
+                            : `Text to Speech (MetaNy_Voice.${recordedExt})`
+                        }
+                        service="voice"
+                        content={ttsText || `MetaNy_Voice.${recordedExt}`}
+                        targetLang={ttsLang}
+                      />
+                    </div>
                   </div>
                   <audio src={recordedAudioUrl} controls className="w-full h-9" />
                 </div>
@@ -1219,18 +1239,29 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                     <audio src={audioPdfPreviewUrl} controls className="w-full h-9" />
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => triggerFileDownload(audioPdfResult.blob, audioPdfResult.fileName)}
-                    className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-md flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>
-                      {isRTL
-                        ? `تحميل ${audioPdfResult.fileName} الآن`
-                        : `Download ${audioPdfResult.fileName}`}
-                    </span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => triggerFileDownload(audioPdfResult.blob, audioPdfResult.fileName)}
+                      className="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-md flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>
+                        {isRTL
+                          ? `تحميل ${audioPdfResult.fileName} الآن`
+                          : `Download ${audioPdfResult.fileName}`}
+                      </span>
+                    </button>
+                    <ShareResultButton
+                      title={
+                        isRTL
+                          ? `PDF صوتي: ${audioPdfResult.fileName}`
+                          : `Voice PDF: ${audioPdfResult.fileName}`
+                      }
+                      service="voice"
+                      content={`${audioPdfResult.successMessage}\n${audioPdfResult.formatConversionNote}\n${audioPdfResult.statusRow.uploadedFormat} -> ${audioPdfResult.statusRow.result}`}
+                    />
+                  </div>
                 </div>
               )}
             </div>

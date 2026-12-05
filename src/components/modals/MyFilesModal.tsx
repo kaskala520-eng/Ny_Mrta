@@ -22,6 +22,7 @@ import {
 } from '../../utils/cloudStorage';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { formatLanguageDisplayName } from '../LanguageSelector';
+import { ShareResultButton } from '../ShareResultButton';
 
 interface MyFilesModalProps {
   isOpen: boolean;
@@ -616,6 +617,13 @@ Generated automatically by Meta.Ny Document History Exporter.
                             <Download className="w-3 h-3" />
                             <span>{tModal.download}</span>
                           </button>
+                          <ShareResultButton
+                            title={file.title}
+                            service={file.serviceUsed}
+                            content={file.resultContent || file.title}
+                            targetLang={file.metadata?.targetLang}
+                            compact
+                          />
                         </>
                       )}
                       <button
@@ -679,6 +687,12 @@ Generated automatically by Meta.Ny Document History Exporter.
                       <Download className="w-3.5 h-3.5" />
                       <span>{tModal.download}</span>
                     </button>
+                    <ShareResultButton
+                      title={selectedFile.title}
+                      service={selectedFile.serviceUsed}
+                      content={selectedFile.resultContent || selectedFile.title}
+                      targetLang={selectedFile.metadata?.targetLang}
+                    />
                   </div>
                 </div>
               </div>

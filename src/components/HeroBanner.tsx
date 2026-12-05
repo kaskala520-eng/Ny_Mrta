@@ -1,17 +1,20 @@
 import React from 'react';
-import { Crown, Sparkles } from 'lucide-react';
+import { Bot, Crown, Sparkles } from 'lucide-react';
 import { User } from '../types';
 import { useLanguage } from '../i18n/LanguageContext';
+import { MetaNyLogo } from './MetaNyLogo';
 
 interface HeroBannerProps {
   user: User | null;
   onOpenVIP: () => void;
+  onOpenRoboCon?: () => void;
   welcomeText?: string;
 }
 
 export const HeroBanner: React.FC<HeroBannerProps> = ({
   user,
   onOpenVIP,
+  onOpenRoboCon,
   welcomeText,
 }) => {
   const { t, isRTL } = useLanguage();
@@ -45,12 +48,31 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
 
           {/* Titles - Localized */}
           <div className={isRTL ? 'text-right' : 'text-left'}>
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight mb-2 drop-shadow-sm">
-              {t.welcomeTitle}
-            </h1>
+            <div className="flex items-center justify-center sm:justify-start gap-3 mb-2">
+              <MetaNyLogo size="lg" />
+              <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight drop-shadow-sm">
+                {t.welcomeTitle}
+              </h1>
+            </div>
             <p className="text-xs sm:text-sm md:text-base text-blue-100 font-medium max-w-xl leading-relaxed">
               {welcomeText || t.welcomeSubtitle}
             </p>
+            {onOpenRoboCon && (
+              <div className="mt-3 flex flex-wrap justify-center sm:justify-start">
+                <button
+                  type="button"
+                  onClick={onOpenRoboCon}
+                  className="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs sm:text-sm font-black shadow-lg shadow-cyan-500/25 flex items-center gap-2 transition-all hover:scale-102 cursor-pointer"
+                >
+                  <Bot className="w-4 h-4" />
+                  <span>
+                    {isRTL
+                      ? 'ادرس مع المعلم روبوكون (صديقك الذي يفهمك)'
+                      : 'Learn with RoboCon (Your AI Friend)'}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

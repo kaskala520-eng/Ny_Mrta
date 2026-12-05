@@ -43,6 +43,31 @@
           "maxLength": 32,
           "description": "Optional ISO date string for VIP expiration."
         },
+        "country": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Detected user country name."
+        },
+        "countryCode": {
+          "type": "string",
+          "maxLength": 8,
+          "description": "ISO 3166-1 alpha-2 country code."
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Detected user city."
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Detected user region or governorate."
+        },
+        "timezone": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "User IANA timezone."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -153,6 +178,18 @@
           "type": "string",
           "maxLength": 64
         },
+        "userCountry": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "userCountryCode": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "userCity": {
+          "type": "string",
+          "maxLength": 80
+        },
         "originalFileUrl": {
           "type": "string",
           "maxLength": 2048
@@ -221,6 +258,128 @@
         }
       },
       "required": ["id", "ownerUid", "userName", "command", "details", "status", "createdAt", "updatedAt"]
+    },
+    "PeoplesTongueSentence": {
+      "title": "PeoplesTongueSentence",
+      "description": "User-submitted or AI-generated sentence & Q&A dialogue for Tongues of Peoples (لسان الشعوب) awaiting admin approval or permanently approved.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "categoryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "sectionId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "level": {
+          "type": "string",
+          "enum": ["zero", "beginner", "intermediate", "advanced"]
+        },
+        "levelNumber": {
+          "type": "number",
+          "description": "Infinite curriculum level number (1, 2, 3, ..., 10, 11, ...)."
+        },
+        "nativeLang": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16
+        },
+        "targetLang": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16
+        },
+        "english": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "arabicMeaning": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "arabicPhonetic": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "pronunciationTip": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "spellingAndGrammar": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "dialogueJson": {
+          "type": "string",
+          "maxLength": 6000
+        },
+        "categoryTitleAr": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "categoryTitleEn": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "source": {
+          "type": "string",
+          "enum": ["built_in", "generated_more", "smart_search", "suggest", "number"]
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "authorUid",
+        "authorName",
+        "categoryId",
+        "nativeLang",
+        "targetLang",
+        "english",
+        "arabicMeaning",
+        "arabicPhonetic",
+        "pronunciationTip",
+        "spellingAndGrammar",
+        "status",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -239,6 +398,10 @@
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/OrderRecord" },
       "description": "User orders and commands with cloud/server file references."
+    },
+    "/peoplesTongueSentences/{sentenceId}": {
+      "schema": { "$ref": "#/entities/PeoplesTongueSentence" },
+      "description": "Endless Tongues of Peoples sentence & Q&A library entries with admin moderation."
     }
   }
 }

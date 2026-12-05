@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { DownloadCloud, Smartphone, X, Share2, PlusSquare } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useLanguage } from '../i18n/LanguageContext';
+import { MetaNyLogo } from './MetaNyLogo';
 
 interface PWAInstallButtonProps {
   variant?: 'topbar' | 'sidebar' | 'banner';
@@ -57,8 +58,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 't
         <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className={`bg-white dark:bg-slate-900 rounded-3xl w-full max-w-sm p-6 shadow-2xl border border-slate-200 dark:border-slate-800 ${isRTL ? 'text-right' : 'text-left'} space-y-4 animate-in fade-in zoom-in-95`}>
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2 text-slate-900 dark:text-slate-100 font-bold text-sm">
-                <Smartphone className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+              <div className="flex items-center gap-2.5 text-slate-900 dark:text-slate-100 font-bold text-sm">
+                <MetaNyLogo size="sm" />
                 <span>{t.installGuideTitle}</span>
               </div>
               <button

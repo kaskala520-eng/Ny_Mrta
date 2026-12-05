@@ -8,9 +8,13 @@ import {
   LogOut,
   Crown,
   FileText,
+  Bot,
+  Users,
+  BookOpen,
 } from 'lucide-react';
-import { User } from '../types';
+import { User, isLoggedInAccount } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
+import { MetaNyLogo } from './MetaNyLogo';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface SidebarProps {
@@ -33,9 +37,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { t, isRTL } = useLanguage();
 
   const showAdminEntry = Boolean(isSecretAdmin && user?.isAdmin);
+  const isSignedIn = isLoggedInAccount(user);
 
   const navItems = [
     { id: 'home', label: t.home, icon: Home },
+    { id: 'robocon', label: isRTL ? 'المعلم روبوكون (RoboCon)' : 'RoboCon AI Friend', icon: Bot },
+    { id: 'language-secrets', label: isRTL ? 'لسان الشعوب' : 'Tongues of Peoples', icon: BookOpen },
+    ...(isSignedIn
+      ? [{ id: 'study-partner', label: isRTL ? 'شريك دراستي' : 'Study Partner', icon: Users }]
+      : []),
     { id: 'profile', label: t.profile, icon: UserIcon },
     { id: 'my-files', label: t.myFiles, icon: FileText },
     { id: 'subscriptions', label: t.subscriptions, icon: CreditCard },
@@ -57,9 +67,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div>
         {/* Logo and Brand */}
         <div className="flex items-center gap-2.5 px-2 py-3 mb-4">
-          <div className="w-9 h-9 bg-gradient-to-tr from-blue-600 to-sky-400 rounded-lg flex items-center justify-center shadow-lg shadow-blue-500/20 text-white font-extrabold text-xl tracking-tighter">
-            M
-          </div>
+          <MetaNyLogo size="md" />
           <span className="text-xl font-bold tracking-tight text-white font-['Plus_Jakarta_Sans',sans-serif]">
             Meta.Ny
           </span>

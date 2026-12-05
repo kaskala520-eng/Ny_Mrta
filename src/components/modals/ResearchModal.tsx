@@ -24,6 +24,7 @@ import { readFileClientSide, validateFileSize } from '../../utils/clientFileRead
 import { buildTxtBlob } from '../../utils/clientTranslator';
 import { triggerFileDownload } from '../../utils/exactDocumentTranslator';
 import { ToolProgressBar } from '../ToolProgressBar';
+import { ShareResultButton } from '../ShareResultButton';
 import { LanguageSelector, resolveSelectedOutputLanguage } from '../LanguageSelector';
 import { CommandAuditMeta } from '../../types';
 import { uploadFileToCloudOrServer } from '../../utils/cloudStorage';
@@ -610,6 +611,13 @@ export const ResearchModal: React.FC<ResearchModalProps> = ({
                     <FileText className="w-3.5 h-3.5" />
                     <span>TXT</span>
                   </button>
+                  <ShareResultButton
+                    title={isRTL ? `بحث علمي: ${report.topic}` : `Research: ${report.topic}`}
+                    service="research"
+                    content={report.plainMarkdown}
+                    targetLang={report.outputLanguage}
+                    contentIsRTL={report.outputIsRTL !== false}
+                  />
                 </div>
               </div>
 

@@ -27,3 +27,6 @@
 10. **PII scrape**: User B attempts `get` or `list` on `/users/uidA/private/info`. -> `PERMISSION_DENIED`
 11. **Unauthorized order scrape**: User B queries `/orders` with `allow list` trying to read User A's orders without admin role. -> `PERMISSION_DENIED`
 12. **Immutable owner tampering on update**: User A tries to change `ownerUid` or `createdAt` when updating `/orders/ord_1`. -> `PERMISSION_DENIED`
+13. **Self-approval bypass on `/peoplesTongueSentences`**: Normal user tries to create a sentence directly with `status: "approved"` or update `status` to `"approved"`. -> `PERMISSION_DENIED`
+14. **Unauthenticated/spoofed author submission**: Creating `/peoplesTongueSentences/{id}` with mismatched `authorUid != request.auth.uid` or oversized `dialogueJson`. -> `PERMISSION_DENIED`
+

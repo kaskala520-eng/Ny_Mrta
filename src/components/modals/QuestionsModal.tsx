@@ -22,6 +22,7 @@ import { readFileClientSide } from '../../utils/clientFileReader';
 import { buildTxtBlob, clearTranslationCache } from '../../utils/clientTranslator';
 import { triggerFileDownload } from '../../utils/exactDocumentTranslator';
 import { ToolProgressBar } from '../ToolProgressBar';
+import { ShareResultButton } from '../ShareResultButton';
 import {
   LanguageSelector,
   BILINGUAL_AR_EN_CODE,
@@ -552,6 +553,17 @@ export const QuestionsModal: React.FC<QuestionsModalProps> = ({
                     <Download className="w-3.5 h-3.5" />
                     <span>PDF</span>
                   </button>
+                  <ShareResultButton
+                    title={
+                      isRTL
+                        ? `بنك الأسئلة والأجوبة (${bundle.questions.length} سؤال)`
+                        : `Verified Q&A (${bundle.questions.length} questions)`
+                    }
+                    service="questions"
+                    content={bundle.formattedText}
+                    targetLang={bundle.outputLangCode}
+                    contentIsRTL={bundle.outputIsRTL}
+                  />
                 </div>
               </div>
 

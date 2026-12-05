@@ -53,7 +53,9 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'uid', 'name', 'isVIP', 'hideAds', 'isBanned',
-        'usageCount', 'visitCount', 'vipExpiresAt', 'createdAt', 'updatedAt'
+        'usageCount', 'visitCount', 'vipExpiresAt',
+        'country', 'countryCode', 'city', 'region', 'timezone',
+        'createdAt', 'updatedAt'
       ])
       && isValidId(data.uid)
       && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
@@ -63,6 +65,11 @@ service cloud.firestore {
       && data.usageCount is number && data.usageCount >= 0
       && data.visitCount is number && data.visitCount >= 0
       && isValidOptionalString(data, 'vipExpiresAt', 32)
+      && isValidOptionalString(data, 'country', 80)
+      && isValidOptionalString(data, 'countryCode', 8)
+      && isValidOptionalString(data, 'city', 80)
+      && isValidOptionalString(data, 'region', 80)
+      && isValidOptionalString(data, 'timezone', 64)
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -90,6 +97,7 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'id', 'ownerUid', 'userName', 'command', 'details', 'status',
         'queryText', 'inputPreview', 'outputPreview', 'targetLang',
+        'userCountry', 'userCountryCode', 'userCity',
         'originalFileUrl', 'originalFileStoragePath', 'originalFileName',
         'originalFileSize', 'originalFileType',
         'resultFileUrl', 'resultFileStoragePath', 'resultFileName', 'resultFileType',
@@ -106,6 +114,9 @@ service cloud.firestore {
       && isValidOptionalString(data, 'inputPreview', 3000)
       && isValidOptionalString(data, 'outputPreview', 4000)
       && isValidOptionalString(data, 'targetLang', 64)
+      && isValidOptionalString(data, 'userCountry', 80)
+      && isValidOptionalString(data, 'userCountryCode', 8)
+      && isValidOptionalString(data, 'userCity', 80)
       && isValidOptionalString(data, 'originalFileUrl', 2048)
       && isValidOptionalString(data, 'originalFileStoragePath', 512)
       && isValidOptionalString(data, 'originalFileName', 256)
@@ -120,6 +131,43 @@ service cloud.firestore {
       && isValidOptionalString(data, 'expiresAt', 64)
       && (!('autoDeleted' in data) || data.autoDeleted is bool)
       && isValidOptionalString(data, 'autoDeletedAt', 64)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPeoplesTongueSentence(data) {
+      return data.keys().hasAll([
+        'id', 'authorUid', 'authorName', 'categoryId', 'nativeLang', 'targetLang',
+        'english', 'arabicMeaning', 'arabicPhonetic', 'pronunciationTip',
+        'spellingAndGrammar', 'status', 'source', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'authorUid', 'authorName', 'categoryId', 'sectionId', 'level', 'levelNumber',
+        'nativeLang', 'targetLang', 'english', 'arabicMeaning', 'arabicPhonetic',
+        'pronunciationTip', 'spellingAndGrammar', 'dialogueJson',
+        'categoryTitleAr', 'categoryTitleEn', 'status', 'source', 'adminNote',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.authorUid)
+      && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+      && data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 80
+      && isValidOptionalString(data, 'sectionId', 64)
+      && (!('level' in data) || data.level in ['zero', 'beginner', 'intermediate', 'advanced'])
+      && (!('levelNumber' in data) || (data.levelNumber is number && data.levelNumber >= 1 && data.levelNumber <= 10000))
+      && data.nativeLang is string && data.nativeLang.size() >= 2 && data.nativeLang.size() <= 16
+      && data.targetLang is string && data.targetLang.size() >= 2 && data.targetLang.size() <= 16
+      && data.english is string && data.english.size() >= 1 && data.english.size() <= 1000
+      && data.arabicMeaning is string && data.arabicMeaning.size() >= 1 && data.arabicMeaning.size() <= 1000
+      && data.arabicPhonetic is string && data.arabicPhonetic.size() <= 1000
+      && data.pronunciationTip is string && data.pronunciationTip.size() <= 1500
+      && data.spellingAndGrammar is string && data.spellingAndGrammar.size() <= 1500
+      && isValidOptionalString(data, 'dialogueJson', 6000)
+      && isValidOptionalString(data, 'categoryTitleAr', 120)
+      && isValidOptionalString(data, 'categoryTitleEn', 120)
+      && data.status in ['pending', 'approved', 'rejected']
+      && data.source in ['built_in', 'generated_more', 'smart_search', 'suggest', 'number']
+      && isValidOptionalString(data, 'adminNote', 500)
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -158,7 +206,11 @@ service cloud.firestore {
           isAdmin() || (
             isEmailVerified()
             && request.auth.uid == userId
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'usageCount', 'visitCount', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'usageCount', 'visitCount',
+              'country', 'countryCode', 'city', 'region', 'timezone',
+              'updatedAt'
+            ])
           )
         );
       allow delete: if isValidId(userId) && isAdmin();
@@ -212,6 +264,34 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    match /peoplesTongueSentences/{sentenceId} {
+      allow get: if isValidId(sentenceId) && (
+        isAdmin() ||
+        (isSignedIn() && (existing().status == 'approved' || existing().authorUid == request.auth.uid))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.status == 'approved' ||
+        resource.data.authorUid == request.auth.uid
+      );
+      allow create: if isValidId(sentenceId)
+        && isEmailVerified()
+        && isValidPeoplesTongueSentence(incoming())
+        && incoming().id == sentenceId
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().status == 'pending' || isAdmin());
+      allow update: if isValidId(sentenceId)
+        && isAdmin()
+        && isValidPeoplesTongueSentence(incoming())
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(sentenceId) && isAdmin();
     }
   }
 }

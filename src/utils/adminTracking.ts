@@ -1,4 +1,5 @@
 import { CommandLogEntry, User } from '../types';
+import { countryCodeToFlag, getCachedUserLocationSync } from './userLocation';
 
 export const LOCAL_USER_STORAGE_KEY = 'metany_local_user';
 export const LOCAL_USERS_REGISTRY_KEY = 'metany_local_users';
@@ -140,6 +141,7 @@ export function syncUserToRegistry(user: User): User {
   try {
     const list = getRegisteredUsers();
     const idx = list.findIndex((u) => u.id === user.id);
+    const cachedLoc = getCachedUserLocationSync();
     if (idx >= 0) {
       // Preserve admin-applied flags such as isBanned, hideAds, isVIP if updated by admin
       const existing = list[idx];
@@ -147,24 +149,34 @@ export function syncUserToRegistry(user: User): User {
         ...user,
         isBanned: existing.isBanned ?? user.isBanned ?? false,
         hideAds: existing.hideAds ?? user.hideAds,
-        isVIP: existing.isVIP || user.isVIP,
+        isVIP: existing.isVIP ?? user.isVIP,
         visitCount: Math.max(existing.visitCount || 0, user.visitCount || 1),
         usageCount: Math.max(existing.usageCount || 0, user.usageCount || 0),
+        country: user.country || existing.country || cachedLoc?.countryAr || cachedLoc?.country,
+        countryCode: user.countryCode || existing.countryCode || cachedLoc?.countryCode,
+        city: user.city || existing.city || cachedLoc?.city,
+        region: user.region || existing.region || cachedLoc?.region,
+        timezone: user.timezone || existing.timezone || cachedLoc?.timezone,
+        location: user.location || existing.location || cachedLoc || undefined,
       };
       list[idx] = merged;
       localStorage.setItem(LOCAL_USERS_REGISTRY_KEY, JSON.stringify(list));
       return merged;
     } else {
-      const next = [
-        ...list,
-        {
-          ...user,
-          visitCount: user.visitCount || 1,
-          isBanned: Boolean(user.isBanned),
-        },
-      ];
+      const enrichedUser: User = {
+        ...user,
+        visitCount: user.visitCount || 1,
+        isBanned: Boolean(user.isBanned),
+        country: user.country || cachedLoc?.countryAr || cachedLoc?.country,
+        countryCode: user.countryCode || cachedLoc?.countryCode,
+        city: user.city || cachedLoc?.city,
+        region: user.region || cachedLoc?.region,
+        timezone: user.timezone || cachedLoc?.timezone,
+        location: user.location || cachedLoc || undefined,
+      };
+      const next = [...list, enrichedUser];
       localStorage.setItem(LOCAL_USERS_REGISTRY_KEY, JSON.stringify(next));
-      return user;
+      return enrichedUser;
     }
   } catch {
     return user;
@@ -191,6 +203,104 @@ export function saveAllRegisteredUsers(users: User[]): void {
 export const COMMANDS_UPDATED_EVENT = 'metany:commands-updated';
 export const ADMIN_NOTIFICATIONS_STORAGE_KEY = 'metany_admin_notifications';
 export const ADMIN_NOTIFICATIONS_EVENT = 'metany:admin-notifications-updated';
+export const ADMIN_NOTIF_SOUND_STORAGE_KEY = 'metany_admin_notif_sound_enabled';
+export const ADMIN_NOTIF_SOUND_UPDATED_EVENT = 'metany:admin-notif-sound-updated';
+
+const playedAdminNotifIds = new Set<string>();
+let sharedAdminAudioCtx: AudioContext | null = null;
+
+export function isAdminNotificationSoundEnabled(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return true;
+    const raw = localStorage.getItem(ADMIN_NOTIF_SOUND_STORAGE_KEY);
+    return raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function setAdminNotificationSoundEnabled(enabled: boolean): boolean {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ADMIN_NOTIF_SOUND_STORAGE_KEY, enabled ? 'true' : 'false');
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(ADMIN_NOTIF_SOUND_UPDATED_EVENT, { detail: enabled }));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return enabled;
+}
+
+/**
+ * Plays a soft, non-intrusive two-tone Web Audio API chime when an admin notification arrives.
+ */
+export function playAdminNotificationSound(
+  type: 'new_order' | 'banned_attempt' | 'auto_delete' = 'new_order',
+  forcePreview: boolean = false,
+  notifId?: string
+): void {
+  if (typeof window === 'undefined') return;
+  if (!forcePreview && !isAdminNotificationSoundEnabled()) return;
+
+  if (!forcePreview && notifId) {
+    if (playedAdminNotifIds.has(notifId)) return;
+    playedAdminNotifIds.add(notifId);
+    if (playedAdminNotifIds.size > 200) {
+      const first = playedAdminNotifIds.values().next().value;
+      if (first) playedAdminNotifIds.delete(first);
+    }
+  }
+
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    if (!sharedAdminAudioCtx || sharedAdminAudioCtx.state === 'closed') {
+      sharedAdminAudioCtx = new AudioCtx();
+    }
+    const ctx = sharedAdminAudioCtx;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+
+    const now = ctx.currentTime;
+    const tones =
+      type === 'banned_attempt'
+        ? [
+            { freq: 880, start: 0, dur: 0.11, gain: 0.06 },
+            { freq: 659.25, start: 0.12, dur: 0.16, gain: 0.065 },
+          ]
+        : type === 'auto_delete'
+        ? [
+            { freq: 783.99, start: 0, dur: 0.1, gain: 0.05 },
+            { freq: 987.77, start: 0.1, dur: 0.16, gain: 0.055 },
+          ]
+        : [
+            { freq: 1046.5, start: 0, dur: 0.1, gain: 0.05 },
+            { freq: 1318.5, start: 0.09, dur: 0.18, gain: 0.055 },
+          ];
+
+    for (const t of tones) {
+      const osc = ctx.createOscillator();
+      const gainNode = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(t.freq, now + t.start);
+
+      gainNode.gain.setValueAtTime(0.0001, now + t.start);
+      gainNode.gain.exponentialRampToValueAtTime(t.gain, now + t.start + 0.02);
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, now + t.start + t.dur);
+
+      osc.connect(gainNode);
+      gainNode.connect(ctx.destination);
+      osc.start(now + t.start);
+      osc.stop(now + t.start + t.dur + 0.02);
+    }
+  } catch {
+    // Browser autoplay guard or unsupported audio context — fail silently
+  }
+}
 
 export interface ClientAdminNotificationInput {
   id?: string;
@@ -328,18 +438,59 @@ export function logClientCommand(
   try {
     const existingRaw = localStorage.getItem(LOCAL_COMMAND_LOGS_KEY);
     const list: CommandLogEntry[] = existingRaw ? JSON.parse(existingRaw) : [];
-    const trimmedAudit = entry.audit
+    let activeUserCountry = entry.audit?.userCountry;
+    let activeUserCountryCode = entry.audit?.userCountryCode;
+    let activeUserCity = entry.audit?.userCity;
+
+    if (!activeUserCountry || !activeUserCountryCode) {
+      try {
+        const rawUser =
+          typeof localStorage !== 'undefined' ? localStorage.getItem(LOCAL_USER_STORAGE_KEY) : null;
+        const parsedUser: Partial<User> | null = rawUser ? JSON.parse(rawUser) : null;
+        const cachedLoc = getCachedUserLocationSync();
+        activeUserCountry =
+          activeUserCountry ||
+          parsedUser?.country ||
+          parsedUser?.location?.countryAr ||
+          parsedUser?.location?.country ||
+          cachedLoc?.countryAr ||
+          cachedLoc?.country;
+        activeUserCountryCode =
+          activeUserCountryCode ||
+          parsedUser?.countryCode ||
+          parsedUser?.location?.countryCode ||
+          cachedLoc?.countryCode;
+        activeUserCity =
+          activeUserCity ||
+          parsedUser?.city ||
+          parsedUser?.location?.city ||
+          cachedLoc?.city;
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    const baseAudit = entry.audit
       ? {
           ...entry.audit,
           queryText: entry.audit.queryText?.slice(0, 500),
           inputPreview: entry.audit.inputPreview?.slice(0, 1200),
           outputPreview: entry.audit.outputPreview?.slice(0, 2200),
         }
-      : undefined;
+      : {};
+
+    const trimmedAudit = {
+      ...baseAudit,
+      ...(activeUserCountry ? { userCountry: activeUserCountry } : {}),
+      ...(activeUserCountryCode && activeUserCountryCode !== 'XX'
+        ? { userCountryCode: activeUserCountryCode }
+        : {}),
+      ...(activeUserCity ? { userCity: activeUserCity } : {}),
+    };
 
     const nextItem: CommandLogEntry = {
       ...entry,
-      audit: trimmedAudit,
+      audit: Object.keys(trimmedAudit).length > 0 ? trimmedAudit : undefined,
       id: entry.id || `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       timestamp: new Date().toISOString(),
     };
@@ -360,6 +511,10 @@ export function logClientCommand(
       window.dispatchEvent(new Event(COMMANDS_UPDATED_EVENT));
     }
 
+    const locTag = activeUserCountry
+      ? ` (${countryCodeToFlag(activeUserCountryCode)} ${activeUserCountry}${activeUserCity ? ` · ${activeUserCity}` : ''})`
+      : '';
+
     // Immediate Admin Notification for new orders or banned user access attempts
     if (existingIdx < 0) {
       if (nextItem.status === 'blocked') {
@@ -367,7 +522,7 @@ export function logClientCommand(
           id: `notif_ban_${nextItem.id}`,
           type: 'banned_attempt',
           title: 'محاولة وصول من مستخدم محظور',
-          message: `حاول المستخدم "${nextItem.userName}" الوصول إلى أداة (${nextItem.command})`,
+          message: `حاول المستخدم "${nextItem.userName}"${locTag} الوصول إلى أداة (${nextItem.command})`,
           userId: nextItem.userId,
           userName: nextItem.userName,
           orderId: nextItem.id,
@@ -379,7 +534,7 @@ export function logClientCommand(
           id: `notif_ord_${nextItem.id}`,
           type: 'new_order',
           title: nextItem.status === 'success' ? 'تم تنفيذ طلب جديد' : 'بدء تنفيذ طلب جديد',
-          message: `${nextItem.userName} · ${nextItem.command}: ${nextItem.details}`,
+          message: `${nextItem.userName}${locTag} · ${nextItem.command}: ${nextItem.details}`,
           userId: nextItem.userId,
           userName: nextItem.userName,
           orderId: nextItem.id,

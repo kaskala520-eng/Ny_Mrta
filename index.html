@@ -75,40 +75,53 @@
     </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Meta.Ny - مساحتك الذكية للمستندات والترجمة والأسئلة والبحوث</title>
-    <meta name="description" content="Meta.Ny - مساحتك الذكية للمستندات والترجمة والأسئلة والبحوث والصوت والصور." />
-    <meta property="og:title" content="Meta.Ny - مساحتك الذكية للمستندات والترجمة" />
-    <meta property="og:description" content="مساحتك الذكية للمستندات والترجمة والأسئلة والصوت والبحوث الأكاديمية." />
-    <meta name="theme-color" content="#0a1120" />
+    <title>Meta.Ny - مساحتك الذكية للمستندات والترجمة والأسئلة والبحوث ولسان الشعوب</title>
+    <meta name="description" content="Meta.Ny — منصة تعليمية وإنتاجية ذكية متكاملة: إدارة وتحويل المستندات (PDF وWord)، الترجمة الفورية، استخراج الأسئلة والتلخيص، كتابة البحوث العلمية، المعلم روبوكون RoboCon، ولسان الشعوب لتعلّم جميع لغات العالم بمستويات بلا حدود." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Meta.Ny" />
+    <meta property="og:title" content="Meta.Ny - مساحتك الذكية للمستندات والترجمة والأسئلة والبحوث ولسان الشعوب" />
+    <meta property="og:description" content="Meta.Ny — منصة تعليمية وإنتاجية ذكية متكاملة للمستندات والترجمة والأسئلة والبحوث العلمية والمعلم روبوكون ولسان الشعوب لتعلّم جميع لغات العالم بمستويات بلا حدود." />
+    <meta property="og:image" content="/pwa-512x512.png?v=my4" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="Meta.Ny M.y Logo" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Meta.Ny - مساحتك الذكية للمستندات والترجمة والأسئلة والبحوث ولسان الشعوب" />
+    <meta name="twitter:description" content="Meta.Ny — منصة تعليمية وإنتاجية ذكية متكاملة للمستندات والترجمة والأسئلة والبحوث العلمية والمعلم روبوكون ولسان الشعوب لتعلّم جميع لغات العالم بمستويات بلا حدود." />
+    <meta name="twitter:image" content="/pwa-512x512.png?v=my4" />
+    <meta name="theme-color" content="#3b0764" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Meta.Ny" />
-    <link rel="manifest" href="/manifest.json" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="manifest" href="/manifest.json?v=my4" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=my4" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=my4" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png?v=my4" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png?v=my4" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png?v=my4" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=my4" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=my4" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=my4" />
+    <link rel="shortcut icon" href="/favicon.ico?v=my4" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Noto+Sans+Arabic:wght@400;500;600;700;800&family=Noto+Sans:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
     <script>
       (function() {
         try {
           var saved = localStorage.getItem('metany_theme');
           var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var theme = (saved === 'dark' || saved === 'light') ? saved : (prefersDark ? 'dark' : 'light');
-          if (theme === 'dark') {
-            document.documentElement.classList.add('dark');
-          } else {
-            document.documentElement.classList.remove('dark');
-          }
-          document.documentElement.style.colorScheme = theme;
+          var isDark = saved ? saved === 'dark' : prefersDark;
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
         } catch (e) {}
       })();
     </script>
   </head>
-  <body class="bg-[#f1f5f9] dark:bg-[#0b1120] text-slate-800 dark:text-slate-100 font-['Cairo',sans-serif] antialiased selection:bg-blue-600 selection:text-white transition-colors duration-200">
+  <body class="bg-[#f4f7fc] dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-['Cairo',sans-serif] antialiased selection:bg-blue-600 selection:text-white transition-colors duration-200">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

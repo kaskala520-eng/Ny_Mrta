@@ -1,6 +1,6 @@
 import katex from 'katex';
 import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
+import { safeHtml2Canvas } from './safeHtml2Canvas';
 import {
   detectLanguageCode,
   isRtlLangCode,
@@ -1717,7 +1717,7 @@ export async function renderResearchHtmlToPdfBlob(report: ResearchDocumentData):
 
   try {
     await new Promise((r) => setTimeout(r, 120));
-    const canvas = await html2canvas(container, {
+    const canvas = await safeHtml2Canvas(container, {
       scale: 2,
       useCORS: true,
       backgroundColor: '#ffffff',

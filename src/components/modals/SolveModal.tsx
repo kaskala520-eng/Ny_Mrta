@@ -5,6 +5,7 @@ import { solveQuestionMultilingualClientSide } from '../../utils/clientAiTools';
 import { buildTxtBlob, buildWordDocBlob } from '../../utils/clientTranslator';
 import { triggerFileDownload } from '../../utils/exactDocumentTranslator';
 import { ToolProgressBar } from '../ToolProgressBar';
+import { ShareResultButton } from '../ShareResultButton';
 import { LanguageSelector, resolveSelectedOutputLanguage } from '../LanguageSelector';
 import { CommandAuditMeta } from '../../types';
 
@@ -254,6 +255,21 @@ export const SolveModal: React.FC<SolveModalProps> = ({
                     <Download className="w-3.5 h-3.5" />
                     <span>Word</span>
                   </button>
+                  <ShareResultButton
+                    title={
+                      question.trim()
+                        ? isRTL
+                          ? `حل: ${question.slice(0, 40)}`
+                          : `Solution: ${question.slice(0, 40)}`
+                        : isRTL
+                        ? 'حل أسئلة المستند'
+                        : 'Document Solution'
+                    }
+                    service="solve"
+                    content={solution}
+                    targetLang={solutionMeta?.outputLangCode}
+                    contentIsRTL={resultIsRTL}
+                  />
                 </div>
               </div>
 

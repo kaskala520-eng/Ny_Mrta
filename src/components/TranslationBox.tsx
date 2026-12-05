@@ -24,6 +24,7 @@ import {
   buildWordDocBlob,
 } from '../utils/clientTranslator';
 import { ToolProgressBar } from './ToolProgressBar';
+import { ShareResultButton } from './ShareResultButton';
 import { CommandAuditMeta } from '../types';
 
 interface TranslationBoxProps {
@@ -39,6 +40,7 @@ interface TranslationBoxProps {
   translatedText?: string;
   onTranslateResult?: (result: string) => void;
   checkAdOrVIP?: () => Promise<boolean>;
+  requireAuth?: () => boolean;
   onSaveFile?: (
     title: string,
     content: string,
@@ -57,6 +59,7 @@ export const TranslationBox: React.FC<TranslationBoxProps> = ({
   translatedText: externalTranslatedText,
   onTranslateResult,
   checkAdOrVIP,
+  requireAuth,
   onSaveFile,
 }) => {
   const [mode, setMode] = useState<'single' | 'dual'>('single');
@@ -166,14 +169,18 @@ export const TranslationBox: React.FC<TranslationBoxProps> = ({
       let builtExactBlob: Blob | null = null;
       let builtExactName: string | null = null;
 
-      // If an actual document file is selected (DOCX, XLSX, PPTX, PDF), translate original structure too
+      // If an actual document or page image is selected (DOCX, XLSX, PPTX, PDF, JPG/PNG), translate original structure visually too
       if (selectedFile) {
         const lowerName = selectedFile.name.toLowerCase();
         const isSupportedDoc =
           lowerName.endsWith('.docx') ||
           lowerName.endsWith('.xlsx') ||
           lowerName.endsWith('.pptx') ||
-          lowerName.endsWith('.pdf');
+          lowerName.endsWith('.pdf') ||
+          lowerName.endsWith('.png') ||
+          lowerName.endsWith('.jpg') ||
+          lowerName.endsWith('.jpeg') ||
+          lowerName.endsWith('.webp');
 
         if (isSupportedDoc) {
           addLog(
@@ -193,6 +200,10 @@ export const TranslationBox: React.FC<TranslationBoxProps> = ({
             setExactFileName(docRes.fileName);
             builtExactBlob = docRes.blob;
             builtExactName = docRes.fileName;
+            if (docRes.translatedText && docRes.fileType === 'image') {
+              setLocalResultText(docRes.translatedText);
+              if (onTranslateResult) onTranslateResult(docRes.translatedText);
+            }
             addLog(
               isRTL ? `تم تجهيز الملف (${docRes.fileName}) للتحميل المباشر.` : `File ready (${docRes.fileName}).`,
               'success'
@@ -251,6 +262,7 @@ export const TranslationBox: React.FC<TranslationBoxProps> = ({
   };
 
   const handleTranslateClick = async () => {
+    if (requireAuth && !requireAuth()) return;
     const textToSend = customText || initialText;
     if (!textToSend.trim()) {
       onTranslate({
@@ -282,6 +294,7 @@ export const TranslationBox: React.FC<TranslationBoxProps> = ({
   };
 
   const handleExportPDF = async () => {
+    if (requireAuth && !requireAuth()) return;
     setIsExportingPDF(true);
     setPdfSuccessMessage(null);
     setErrorMessage(null);
@@ -316,6 +329,7 @@ export const TranslationBox: React.FC<TranslationBoxProps> = ({
   };
 
   const handleExportWord = async () => {
+    if (requireAuth && !requireAuth()) return;
     setErrorMessage(null);
     try {
       const { content: contentToExport, sourceToSend } = await ensureTranslatedContent();
@@ -337,6 +351,7 @@ export const TranslationBox: React.FC<TranslationBoxProps> = ({
   };
 
   const handleExportTxt = async () => {
+    if (requireAuth && !requireAuth()) return;
     setErrorMessage(null);
     try {
       const { content: contentToExport, sourceToSend } = await ensureTranslatedContent();
@@ -505,6 +520,13 @@ export const TranslationBox: React.FC<TranslationBoxProps> = ({
                   <FileText className="w-3 h-3" />
                   <span>TXT</span>
                 </button>
+                <ShareResultButton
+                  title={`${t.translatedResultTitle} (${targetLang})`}
+                  service="translate"
+                  content={activeResult}
+                  targetLang={targetLang}
+                  compact
+                />
               </div>
             </div>
             <div className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed max-h-32 overflow-y-auto whitespace-pre-wrap select-text pr-1 font-sans">

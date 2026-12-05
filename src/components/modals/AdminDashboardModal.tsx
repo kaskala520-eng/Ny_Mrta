@@ -30,6 +30,7 @@ import {
   Download,
   FileDown,
   Volume2,
+  VolumeX,
   Play,
   Loader2,
   ExternalLink,
@@ -37,11 +38,13 @@ import {
   Clock,
   Calendar,
   CheckCheck,
+  MapPin,
 } from 'lucide-react';
 import { AdminStats, ChatMessage, CommandLogEntry, DynamicPageContent, User } from '../../types';
 import { AdminGitHubSyncPanel } from './AdminGitHubSyncPanel';
 import { AdminAnnouncementsPanel } from './AdminAnnouncementsPanel';
 import { AdminAdsPanel } from './AdminAdsPanel';
+import { AdminPeoplesTonguePanel } from './AdminPeoplesTonguePanel';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { getOfflineFiles } from '../../utils/offlineDb';
 import {
@@ -52,6 +55,7 @@ import {
 } from '../../App';
 import {
   ADMIN_NOTIFICATIONS_EVENT,
+  ADMIN_NOTIF_SOUND_UPDATED_EVENT,
   COMMANDS_UPDATED_EVENT,
   CONTACT_MESSAGES_STORAGE_KEY,
   StoredAdminNotification,
@@ -59,8 +63,11 @@ import {
   clearClientCommandLogs,
   fetchAdminNotificationsMerged,
   getRegisteredUsers,
+  isAdminNotificationSoundEnabled,
   markAllAdminNotificationsRead,
+  playAdminNotificationSound,
   saveAllRegisteredUsers,
+  setAdminNotificationSoundEnabled,
 } from '../../utils/adminTracking';
 import {
   AllowedRetentionDays,
@@ -80,6 +87,13 @@ import {
   readLocalAdConfig,
 } from '../AdPlatformManager';
 import { CONTACT_UPDATED_EVENT } from './WhatsAppChatModal';
+import { auth, fetchUsersFromFirestore, updateUserFlagsInFirestore } from '../../firebase';
+import {
+  countryCodeToFlag,
+  formatUserLocationDisplay,
+  resolveArabicCountryName,
+  resolveEnglishCountryName,
+} from '../../utils/userLocation';
 
 type PreviewKind = 'pdf' | 'image' | 'audio' | 'text' | 'word' | 'other';
 
@@ -179,8 +193,18 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   const [globalAdsEnabled, setGlobalAdsEnabled] = useState<boolean>(true);
   const [pagesList, setPagesList] = useState<DynamicPageContent[]>([]);
   const [activeTab, setActiveTab] = useState<
-    'stats' | 'notifications' | 'users' | 'commands' | 'messages' | 'pages' | 'announcements' | 'ads' | 'github'
+    | 'stats'
+    | 'notifications'
+    | 'users'
+    | 'commands'
+    | 'messages'
+    | 'pages'
+    | 'announcements'
+    | 'ads'
+    | 'peoples_tongue'
+    | 'github'
   >('stats');
+  const [peoplesPendingCount, setPeoplesPendingCount] = useState<number>(0);
   const [editingPage, setEditingPage] = useState<DynamicPageContent | null>(null);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -190,6 +214,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   const [liveAdminBanner, setLiveAdminBanner] = useState<StoredAdminNotification | null>(null);
   const [retentionDays, setRetentionDays] = useState<AllowedRetentionDays>(() => getRetentionDaysSettingSync());
   const [savingRetention, setSavingRetention] = useState(false);
+  const [adminSoundEnabled, setAdminSoundEnabled] = useState<boolean>(() => isAdminNotificationSoundEnabled());
 
   // Manual VIP activation form state
   const [vipTargetUserId, setVipTargetUserId] = useState<string>('');
@@ -228,9 +253,12 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
         );
       }
 
-      const [retDays, files] = await Promise.all([
+      const [retDays, files, remoteUsers] = await Promise.all([
         fetchRetentionDaysSetting(),
         getOfflineFiles(),
+        auth.currentUser?.emailVerified
+          ? fetchUsersFromFirestore().catch(() => [] as User[])
+          : Promise.resolve([] as User[]),
       ]);
       setRetentionDays(retDays);
 
@@ -256,6 +284,33 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
         users = [localCurrent];
         saveAllRegisteredUsers(users);
       }
+
+      if (Array.isArray(remoteUsers) && remoteUsers.length > 0) {
+        const byId = new Map<string, User>();
+        for (const u of users) {
+          if (u?.id) byId.set(u.id, u);
+        }
+        for (const ru of remoteUsers) {
+          if (!ru?.id) continue;
+          const prev = byId.get(ru.id);
+          if (!prev) {
+            byId.set(ru.id, ru);
+          } else {
+            byId.set(ru.id, {
+              ...ru,
+              ...prev,
+              country: prev.country || ru.country,
+              countryCode: prev.countryCode || ru.countryCode,
+              city: prev.city || ru.city,
+              region: prev.region || ru.region,
+              timezone: prev.timezone || ru.timezone,
+              location: prev.location || ru.location,
+            });
+          }
+        }
+        users = Array.from(byId.values());
+      }
+
       setUsersList(users);
       if (users.length > 0 && !vipTargetUserId) {
         setVipTargetUserId(users[0].id);
@@ -373,15 +428,84 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       }
       fetchAdminNotificationsMerged().then(setAdminNotifications).catch(() => {});
     };
+    const syncAdminSound = () => {
+      setAdminSoundEnabled(isAdminNotificationSoundEnabled());
+    };
     window.addEventListener(CONTACT_UPDATED_EVENT, syncMsgs);
     window.addEventListener(COMMANDS_UPDATED_EVENT, syncCommands);
     window.addEventListener(ADMIN_NOTIFICATIONS_EVENT, syncNotifications);
+    window.addEventListener(ADMIN_NOTIF_SOUND_UPDATED_EVENT, syncAdminSound);
     return () => {
       window.removeEventListener(CONTACT_UPDATED_EVENT, syncMsgs);
       window.removeEventListener(COMMANDS_UPDATED_EVENT, syncCommands);
       window.removeEventListener(ADMIN_NOTIFICATIONS_EVENT, syncNotifications);
+      window.removeEventListener(ADMIN_NOTIF_SOUND_UPDATED_EVENT, syncAdminSound);
     };
   }, [isOpen, hasPermission, loadLocalAdminData]);
+
+  const countryBreakdown = React.useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        countryCode: string;
+        countryLabel: string;
+        flag: string;
+        userCount: number;
+        visitCount: number;
+        cities: Set<string>;
+      }
+    >();
+
+    for (const u of usersList) {
+      let loc = formatUserLocationDisplay(u, isRTL);
+      if (!loc.hasLocation) {
+        const orderMatch = commandLogs.find(
+          (l) => l.userId === u.id && (l.audit?.userCountry || l.audit?.userCountryCode)
+        );
+        if (orderMatch) {
+          loc = formatUserLocationDisplay(
+            {
+              country: orderMatch.audit?.userCountry,
+              countryCode: orderMatch.audit?.userCountryCode,
+              city: orderMatch.audit?.userCity,
+            },
+            isRTL
+          );
+        }
+      }
+
+      const key = loc.hasLocation
+        ? loc.countryCode !== 'XX'
+          ? loc.countryCode
+          : loc.countryLabel
+        : 'UNKNOWN';
+
+      const prev = map.get(key) || {
+        key,
+        countryCode: loc.countryCode,
+        countryLabel: loc.countryLabel,
+        flag: loc.flag,
+        userCount: 0,
+        visitCount: 0,
+        cities: new Set<string>(),
+      };
+
+      prev.userCount += 1;
+      prev.visitCount += u.visitCount || 1;
+      if (loc.cityLabel) prev.cities.add(loc.cityLabel);
+      map.set(key, prev);
+    }
+
+    const total = Math.max(usersList.length, 1);
+    return Array.from(map.values())
+      .map((item) => ({
+        ...item,
+        citiesList: Array.from(item.cities),
+        percentage: Math.round((item.userCount / total) * 100),
+      }))
+      .sort((a, b) => b.userCount - a.userCount || b.visitCount - a.visitCount);
+  }, [usersList, commandLogs, isRTL]);
 
   // Strict authorization guard: NEVER render anything unless user is verified Admin
   if (!isOpen || !hasPermission) return null;
@@ -393,12 +517,37 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     loadLocalAdminData();
   };
 
+  const syncAdminUserFlagsRemote = (
+    userId: string,
+    flags: {
+      hideAds?: boolean;
+      isVIP?: boolean;
+      vipExpiresAt?: string | null;
+      isBanned?: boolean;
+    }
+  ) => {
+    void updateUserFlagsInFirestore(userId, flags).catch(() => {});
+    const adminEmail = auth.currentUser?.email || '';
+    if (adminEmail) {
+      void fetch(`/api/admin/users/${encodeURIComponent(userId)}/flags`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-email': adminEmail,
+        },
+        body: JSON.stringify(flags),
+      }).catch(() => {});
+    }
+  };
+
   const handleToggleHideAds = (userId: string) => {
     const target = usersList.find((u) => u.id === userId);
+    const nextHideAds = !target?.hideAds;
     const updated = usersList.map((u) =>
-      u.id === userId ? { ...u, hideAds: !u.hideAds } : u
+      u.id === userId ? { ...u, hideAds: nextHideAds } : u
     );
     persistUsers(updated);
+    syncAdminUserFlagsRemote(userId, { hideAds: nextHideAds });
     showActionBanner(
       target?.hideAds
         ? isRTL
@@ -413,17 +562,24 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   const handleToggleVIP = (userId: string) => {
     const target = usersList.find((u) => u.id === userId);
     const nextVip = !target?.isVIP;
+    const nextExpiry = nextVip ? vipExpiryDate || '2026-12-31' : undefined;
+    const nextHideAds = nextVip ? true : Boolean(target?.hideAds);
     const updated = usersList.map((u) =>
       u.id === userId
         ? {
             ...u,
             isVIP: nextVip,
-            hideAds: nextVip ? true : u.hideAds,
-            vipExpiresAt: nextVip ? vipExpiryDate || '2026-12-31' : undefined,
+            hideAds: nextHideAds,
+            vipExpiresAt: nextExpiry,
           }
         : u
     );
     persistUsers(updated);
+    syncAdminUserFlagsRemote(userId, {
+      isVIP: nextVip,
+      hideAds: nextHideAds,
+      vipExpiresAt: nextVip ? nextExpiry! : null,
+    });
     showActionBanner(
       nextVip
         ? isRTL
@@ -441,17 +597,23 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     const target = usersList.find((u) => u.id === vipTargetUserId);
     if (!target) return;
 
+    const nextExpiry = vipExpiryDate || '2026-12-31';
     const updated = usersList.map((u) =>
       u.id === vipTargetUserId
         ? {
             ...u,
             isVIP: true,
             hideAds: true,
-            vipExpiresAt: vipExpiryDate || '2026-12-31',
+            vipExpiresAt: nextExpiry,
           }
         : u
     );
     persistUsers(updated);
+    syncAdminUserFlagsRemote(vipTargetUserId, {
+      isVIP: true,
+      hideAds: true,
+      vipExpiresAt: nextExpiry,
+    });
     showActionBanner(
       isRTL
         ? `✅ تم تفعيل اشتراك VIP يدوياً لـ "${target.name}" حتى ${vipExpiryDate}`
@@ -470,6 +632,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       u.id === userId ? { ...u, isBanned: nextBan } : u
     );
     persistUsers(updated);
+    syncAdminUserFlagsRemote(userId, { isBanned: nextBan });
     showActionBanner(
       nextBan
         ? isRTL
@@ -774,12 +937,20 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   };
 
   const filteredUsers = userSearch.trim()
-    ? usersList.filter(
-        (u) =>
-          u.name.toLowerCase().includes(userSearch.toLowerCase()) ||
-          u.id.toLowerCase().includes(userSearch.toLowerCase()) ||
-          (u.email && u.email.toLowerCase().includes(userSearch.toLowerCase()))
-      )
+    ? usersList.filter((u) => {
+        const q = userSearch.toLowerCase();
+        const loc = formatUserLocationDisplay(u, isRTL);
+        return (
+          u.name.toLowerCase().includes(q) ||
+          u.id.toLowerCase().includes(q) ||
+          (u.email && u.email.toLowerCase().includes(q)) ||
+          (u.country && u.country.toLowerCase().includes(q)) ||
+          (u.countryCode && u.countryCode.toLowerCase().includes(q)) ||
+          (u.city && u.city.toLowerCase().includes(q)) ||
+          (u.region && u.region.toLowerCase().includes(q)) ||
+          loc.countryLabel.toLowerCase().includes(q)
+        );
+      })
     : usersList;
 
   const filteredCommands = commandLogs.filter((c) => {
@@ -795,6 +966,9 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       c.command.toLowerCase().includes(q) ||
       c.details.toLowerCase().includes(q) ||
       c.userName.toLowerCase().includes(q) ||
+      (c.audit?.userCountry && c.audit.userCountry.toLowerCase().includes(q)) ||
+      (c.audit?.userCountryCode && c.audit.userCountryCode.toLowerCase().includes(q)) ||
+      (c.audit?.userCity && c.audit.userCity.toLowerCase().includes(q)) ||
       (c.audit?.queryText && c.audit.queryText.toLowerCase().includes(q)) ||
       (c.audit?.attachedFileName && c.audit.attachedFileName.toLowerCase().includes(q)) ||
       (c.audit?.inputPreview && c.audit.inputPreview.toLowerCase().includes(q)) ||
@@ -1004,6 +1178,23 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               <span>{isRTL ? 'الإعلانات' : 'Ads'}</span>
             </button>
             <button
+              onClick={() => setActiveTab('peoples_tongue')}
+              data-testid="admin-tab-peoples-tongue"
+              className={`pb-2.5 px-3 text-xs font-bold border-b-2 transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                activeTab === 'peoples_tongue'
+                  ? 'border-cyan-600 dark:border-cyan-400 text-cyan-700 dark:text-cyan-300'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{isRTL ? 'لسان الشعوب' : 'Tongues of Peoples'}</span>
+              {peoplesPendingCount > 0 && (
+                <span className="text-[11px] font-black text-amber-600 dark:text-amber-400 tabular-nums">
+                  ({peoplesPendingCount})
+                </span>
+              )}
+            </button>
+            <button
               onClick={() => setActiveTab('github')}
               className={`pb-2.5 px-3 text-xs font-bold border-b-2 transition-all flex items-center gap-1 whitespace-nowrap cursor-pointer ${
                 activeTab === 'github'
@@ -1182,6 +1373,84 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               </div>
             </div>
 
+            {/* Geographic User Location & Countries Card */}
+            <div className="bg-slate-50 dark:bg-slate-800/70 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>
+                    {isRTL
+                      ? 'التوزيع الجغرافي للمستخدمين والدول'
+                      : 'User Locations & Countries Breakdown'}
+                  </span>
+                </h4>
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  {isRTL
+                    ? `${countryBreakdown.filter((c) => c.key !== 'UNKNOWN').length} دولة مكتشفة`
+                    : `${countryBreakdown.filter((c) => c.key !== 'UNKNOWN').length} countries`}
+                </span>
+              </div>
+
+              {countryBreakdown.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {isRTL ? 'لا توجد بيانات مواقع مسجلة بعد.' : 'No location data recorded yet.'}
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {countryBreakdown.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        if (item.key !== 'UNKNOWN') {
+                          setUserSearch(item.countryLabel);
+                        }
+                        setActiveTab('users');
+                      }}
+                      className={`p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 dark:hover:border-emerald-500 transition-all cursor-pointer space-y-1.5 ${
+                        isRTL ? 'text-right' : 'text-left'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
+                        <span className="flex items-center gap-1.5 truncate">
+                          <span className="text-base leading-none">{item.flag}</span>
+                          <span className="truncate">{item.countryLabel}</span>
+                          {item.countryCode !== 'XX' && (
+                            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                              {item.countryCode}
+                            </span>
+                          )}
+                        </span>
+                        <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400 shrink-0">
+                          {item.userCount} ({item.percentage}%)
+                        </span>
+                      </div>
+
+                      <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
+                        <div
+                          className="bg-emerald-500 h-full rounded-full transition-all"
+                          style={{ width: `${Math.max(4, item.percentage)}%` }}
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-500 dark:text-slate-400">
+                        <span className="truncate">
+                          {item.citiesList.length > 0
+                            ? `${isRTL ? 'المدن:' : 'Cities:'} ${item.citiesList.slice(0, 3).join('، ')}`
+                            : isRTL
+                            ? 'المستوى: الدولة'
+                            : 'Country-level'}
+                        </span>
+                        <span className="font-mono">
+                          {isRTL ? `${item.visitCount} زيارة` : `${item.visitCount} visits`}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Admin-Only Automatic File Deletion Settings */}
             <div className="bg-slate-50 dark:bg-slate-800/70 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1226,6 +1495,78 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                 ))}
               </div>
             </div>
+            {/* Admin-Only Notification Sound Settings */}
+            <div className="bg-slate-50 dark:bg-slate-800/70 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+                    adminSoundEnabled
+                      ? 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400'
+                      : 'bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {adminSoundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                    {isRTL ? 'التنبيه الصوتي لإشعارات الإدارة' : 'Admin Notification Sound'}
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {isRTL
+                      ? 'تشغيل نغمة خفيفة فورية عند وصول إشعار طلب جديد أو تنبيه أمني للإداريين'
+                      : 'Play a gentle chime when a new admin notification arrives'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => playAdminNotificationSound('new_order', true)}
+                  className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Play className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                  <span>{isRTL ? 'تجربة الصوت' : 'Test Sound'}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="admin-sound-toggle"
+                  onClick={() => {
+                    const next = !adminSoundEnabled;
+                    setAdminNotificationSoundEnabled(next);
+                    setAdminSoundEnabled(next);
+                    if (next) {
+                      playAdminNotificationSound('new_order', true);
+                    }
+                    showActionBanner(
+                      next
+                        ? isRTL
+                          ? 'تم تفعيل الصوت التنبيهي لإشعارات الإدارة'
+                          : 'Admin notification sound enabled'
+                        : isRTL
+                        ? 'تم تعطيل الصوت التنبيهي لإشعارات الإدارة'
+                        : 'Admin notification sound muted'
+                    );
+                  }}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-all cursor-pointer ${
+                    adminSoundEnabled
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm hover:bg-emerald-700'
+                      : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 hover:bg-slate-300 dark:hover:bg-slate-600'
+                  }`}
+                >
+                  {adminSoundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                  <span>
+                    {adminSoundEnabled
+                      ? isRTL
+                        ? 'مفعّل'
+                        : 'Enabled'
+                      : isRTL
+                      ? 'معطّل'
+                      : 'Muted'}
+                  </span>
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -1256,6 +1597,42 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !adminSoundEnabled;
+                    setAdminNotificationSoundEnabled(next);
+                    setAdminSoundEnabled(next);
+                    if (next) {
+                      playAdminNotificationSound('new_order', true);
+                    }
+                    showActionBanner(
+                      next
+                        ? isRTL
+                          ? 'تم تفعيل الصوت التنبيهي للإشعارات'
+                          : 'Notification sound enabled'
+                        : isRTL
+                        ? 'تم كتم الصوت التنبيهي للإشعارات'
+                        : 'Notification sound muted'
+                    );
+                  }}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    adminSoundEnabled
+                      ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  {adminSoundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                  <span>
+                    {isRTL
+                      ? adminSoundEnabled
+                        ? 'الصوت: مفعّل'
+                        : 'الصوت: معطّل'
+                      : adminSoundEnabled
+                      ? 'Sound: On'
+                      : 'Sound: Off'}
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={handleMarkAllNotifsRead}
@@ -1403,7 +1780,11 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   type="text"
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder={isRTL ? 'ابحث عن مستخدم بالاسم أو المعرّف أو البريد...' : 'Search user...'}
+                  placeholder={
+                    isRTL
+                      ? 'ابحث بالاسم أو المعرّف أو البريد أو الدولة أو المدينة...'
+                      : 'Search by name, ID, email, country, or city...'
+                  }
                   className={`w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl ${
                     isRTL ? 'pr-9 pl-3' : 'pl-9 pr-3'
                   } py-2 text-xs text-slate-800 dark:text-slate-100`}
@@ -1436,6 +1817,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                 <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-700">
                   <tr>
                     <th className="p-3">{isRTL ? 'المستخدم' : 'User'}</th>
+                    <th className="p-3">{isRTL ? 'الموقع والدولة' : 'Location & Country'}</th>
                     <th className="p-3">{isRTL ? 'الحالة' : 'Status'}</th>
                     <th className="p-3">{isRTL ? 'الزيارات' : 'Visits'}</th>
                     <th className="p-3">{isRTL ? 'الأوامر' : 'Uses'}</th>
@@ -1444,7 +1826,9 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredUsers.map((u) => (
+                  {filteredUsers.map((u) => {
+                    const locDisplay = formatUserLocationDisplay(u, isRTL);
+                    return (
                     <tr
                       key={u.id}
                       className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/60 transition-colors ${
@@ -1464,6 +1848,30 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                           {u.email ? `${u.email} · ` : ''}
                           {u.id}
                         </div>
+                      </td>
+                      <td className="p-3">
+                        {locDisplay.hasLocation ? (
+                          <div className="space-y-0.5">
+                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-200 border border-blue-200 dark:border-blue-800 font-bold text-[11px]">
+                              <span>{locDisplay.flag}</span>
+                              <span>{locDisplay.countryLabel}</span>
+                              {locDisplay.countryCode !== 'XX' && (
+                                <span className="font-mono text-[10px] opacity-75">
+                                  ({locDisplay.countryCode})
+                                </span>
+                              )}
+                            </span>
+                            {(locDisplay.cityLabel || u.timezone) && (
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
+                                {[locDisplay.cityLabel, u.timezone].filter(Boolean).join(' · ')}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                            {isRTL ? 'غير محدد' : 'Unknown'}
+                          </span>
+                        )}
                       </td>
                       <td className="p-3">
                         <div className="flex flex-wrap gap-1">
@@ -1553,7 +1961,8 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1690,6 +2099,16 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                       log.audit?.outputPreview
                   );
 
+                  const matchedUser = usersList.find((u) => u.id === log.userId);
+                  const orderCountry = log.audit?.userCountry || matchedUser?.country || matchedUser?.location?.countryAr || matchedUser?.location?.country;
+                  const orderCountryCode = log.audit?.userCountryCode || matchedUser?.countryCode || matchedUser?.location?.countryCode;
+                  const orderCity = log.audit?.userCity || matchedUser?.city || matchedUser?.location?.city;
+                  const orderCountryLabel = orderCountryCode || orderCountry
+                    ? isRTL
+                      ? resolveArabicCountryName(orderCountryCode, orderCountry)
+                      : resolveEnglishCountryName(orderCountryCode, orderCountry)
+                    : '';
+
                   return (
                     <div
                       key={log.id}
@@ -1703,6 +2122,15 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
                           <span className="font-bold text-xs text-slate-900 dark:text-slate-100">
                             {log.userName}
                           </span>
+                          {orderCountryLabel && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold">
+                              <span>{countryCodeToFlag(orderCountryCode)}</span>
+                              <span>
+                                {orderCountryLabel}
+                                {orderCity ? ` · ${orderCity}` : ''}
+                              </span>
+                            </span>
+                          )}
                           <span className="text-xs text-slate-600 dark:text-slate-300 font-medium truncate max-w-md">
                             {log.audit?.queryText || log.details}
                           </span>
@@ -2135,7 +2563,15 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
         {/* Tab 7: Ad Integration */}
         {activeTab === 'ads' && <AdminAdsPanel currentUser={currentUser} />}
 
-        {/* Tab 8: Workspace ZIP Export */}
+        {/* Tab 8: Tongues of Peoples Submissions Queue */}
+        {activeTab === 'peoples_tongue' && (
+          <AdminPeoplesTonguePanel
+            currentUser={currentUser}
+            onPendingCountChange={(c) => setPeoplesPendingCount(c)}
+          />
+        )}
+
+        {/* Tab 9: Workspace ZIP Export */}
         {activeTab === 'github' && <AdminGitHubSyncPanel currentUser={currentUser} />}
       </div>
 

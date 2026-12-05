@@ -32,3 +32,67 @@
 .dark ::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.8);
 }
+
+/* Smooth Knowunity-style modal entrance & 3D flashcard flip animations */
+@keyframes roboconModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes roboconBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-robocon-modal {
+  animation: roboconModalIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-robocon-backdrop {
+  animation: roboconBackdropIn 180ms ease-out both;
+}
+
+.robocon-perspective {
+  perspective: 1200px;
+}
+
+.robocon-card-inner {
+  position: relative;
+  width: 100%;
+  transform-style: preserve-3d;
+  transition: transform 480ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.robocon-card-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.robocon-card-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.robocon-card-face-back {
+  transform: rotateY(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-robocon-modal,
+  .animate-robocon-backdrop {
+    animation: none;
+  }
+  .robocon-card-inner {
+    transition: none;
+  }
+}
+
